@@ -52,7 +52,9 @@ func TestHomeWithBrokenConfig(t *testing.T) {
 	if err := os.WriteFile(config.Path(d.Home), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	start(t, d).want("Schedule unknown", "Statusline    Unknown", "config.json")
+	dr := start(t, d)
+	dr.want("Schedule unknown", "Statusline    Unknown")
+	dr.wantWrapped("config.json")
 }
 
 func TestHomeShortensTrashProblems(t *testing.T) {
