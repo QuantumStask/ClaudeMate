@@ -154,6 +154,16 @@ func (d *driver) want(parts ...string) {
 	}
 }
 
+// wantWrapped finds text that the frame may break anywhere, such as a path in
+// the temporary directory, whose length differs between runs.
+func (d *driver) wantWrapped(part string) {
+	d.t.Helper()
+	unwrap := strings.NewReplacer("│", "", " ", "", "\n", "")
+	if !strings.Contains(unwrap.Replace(d.view()), unwrap.Replace(part)) {
+		d.t.Fatalf("no %q in:\n%s", part, d.view())
+	}
+}
+
 func (d *driver) wantNot(part string) {
 	d.t.Helper()
 	if strings.Contains(d.view(), part) {
@@ -229,9 +239,9 @@ func TestBrokenConfigIsShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	dr := start(t, d)
-	dr.want("config.json")
+	dr.wantWrapped("config.json")
 	dr.press("enter", "space", "s")
-	dr.want("config.json")
+	dr.wantWrapped("config.json")
 	if data, _ := os.ReadFile(filepath.Join(d.Home, "config.json")); string(data) != "{" {
 		t.Fatalf("the file was replaced: %s", data)
 	}

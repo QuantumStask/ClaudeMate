@@ -99,7 +99,8 @@ func TestFailedSaveKeepsChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	dr.press("s")
-	dr.want("config.json", "Unsaved changes")
+	dr.wantWrapped("config.json")
+	dr.want("Unsaved changes")
 	dr.wantNot("Saved")
 	dr.press("esc")
 	dr.want("Discard changes? y/n")
