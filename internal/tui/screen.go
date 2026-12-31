@@ -1,0 +1,178 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"sync/atomic"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/QuantumStask/ClaudeMate/internal/config"
+	"github.com/QuantumStask/ClaudeMate/internal/text"
+)
+
+type screen interface {
+	Init() tea.Cmd
+	Update(tea.Msg) (screen, tea.Cmd)
+	View(width, height int) string
+	// Help describes the keys, one per line.
+	Help() string
+}
+
+// showMsg replaces the current screen.
+type showMsg struct{ screen screen }
+
+func show(s screen) tea.Cmd { return func() tea.Msg { return showMsg{s} } }
+
+var lastSeq atomic.Int64
+
+// nextSeq numbers background work. A result with an old number belongs to
+// settings, or a screen, that is no longer shown.
+func nextSeq() int64 { return lastSeq.Add(1) }
+
+// base holds what every screen needs: feedback for the user and a yes/no
+// question that blocks other keys while it is open.
+type base struct {
+	deps Deps
+	busy string // what is running, or empty
+	note string
+	err  error
+	ask  *question
+}
+
+type question struct {
+	text string
+	yes  func() tea.Cmd
+}
+
+func (b *base) start(busy string) { b.busy, b.note, b.err = busy, "", nil }
+
+func (b *base) finish(note string, err error) {
+	if err != nil {
+		note = ""
+	}
+	b.busy, b.note, b.err = "", note, err
+}
+
+// errorText shows the first lines of an error in the error style. A cleanup can
+// fail for every session, and that list would push the rest off the screen.
+func errorText(err error) string {
+	const limit = 4
+	var lines []string
+	for line := range strings.Lines(err.Error()) {
+		lines = append(lines, styleError.Render(text.Clean(line)))
+	}
+	if more := len(lines) - limit; more > 0 {
+		lines = append(lines[:limit], styleError.Render("and "+text.Count(more, "more line")))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// firstProblem shortens a list of errors, so it cannot push the rest off the
+// screen.
+func firstProblem(errs []error) error {
+	if len(errs) < 2 {
+		return errors.Join(errs...)
+	}
+	return fmt.Errorf("%w\nand %s", errs[0], text.Count(len(errs)-1, "more problem"))
+}
+
+// blocked consumes a key while a question is open or work is running.
+func (b *base) blocked(key string) (tea.Cmd, bool) {
+	if b.ask != nil {
+		switch key {
+		case "y", "Y":
+			yes := b.ask.yes
+			b.ask = nil
+			return yes(), true
+		case "n", "N", "esc", "q":
+			b.ask = nil
+		}
+		return nil, true
+	}
+	return nil, b.busy != ""
+}
+
+// leave runs then, after asking when there are unsaved changes.
+func (b *base) leave(dirty bool, then tea.Cmd) tea.Cmd {
+	if !dirty {
+		return then
+	}
+	b.ask = &question{"Discard changes? y/n", func() tea.Cmd { return then }}
+	return nil
+}
+
+// status is the feedback at the bottom of a screen, starting with a blank line.
+func (b *base) status() string {
+	switch {
+	case b.ask != nil:
+		return "\n\n" + styleAsk.Render(b.ask.text)
+	case b.busy != "":
+		return "\n\n" + styleFaint.Render(b.busy)
+	}
+	result := ""
+	if b.err != nil {
+		result += "\n\n" + errorText(b.err)
+	}
+	if b.note != "" {
+		result += "\n\n" + styleGood.Render(b.note)
+	}
+	return result
+}
+
+// updateConfig changes one part of config.json and keeps the rest as it is now.
+func updateConfig(home string, change func(*config.Config)) error {
+	c, err := config.Load(home)
+	if err != nil {
+		return err
+	}
+	change(&c)
+	return config.Save(home, c)
+}
+
+// summary describes a set of trash entries or candidates.
+func summary(sessions, others int, bytes int64) string {
+	var parts []string
+	if sessions > 0 {
+		parts = append(parts, text.Count(sessions, "session"))
+	}
+	if others > 0 {
+		parts = append(parts, "old files")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, " + ") + " · " + text.Size(bytes)
+}
+
+func move(cursor, delta, count int) int { return max(0, min(cursor+delta, count-1)) }
+
+func isSpace(key string) bool { return key == "space" || key == " " }
+
+func pointer(selected bool) string {
+	if selected {
+		return styleAccent.Render(">") + " "
+	}
+	return "  "
+}
+
+func checkbox(on bool) string {
+	if on {
+		return "[x]"
+	}
+	return "[ ]"
+}
+
+func cycle[T comparable](values []T, current T, step int) T {
+	at := -1
+	for i, v := range values {
+		if v == current {
+			at = i
+		}
+	}
+	if at < 0 && step < 0 {
+		at = 0 // from an unknown value, back goes to the last one
+	}
+	return values[(at+step+len(values))%len(values)]
+}
