@@ -160,7 +160,14 @@ func (d *driver) want(parts ...string) {
 func (d *driver) wantWrapped(part string) {
 	d.t.Helper()
 	unwrap := strings.NewReplacer("│", "", " ", "", "\n", "")
-	if !strings.Contains(unwrap.Replace(d.view()), unwrap.Replace(part)) {
+	var panel strings.Builder
+	for line := range strings.Lines(d.view()) {
+		if _, right, ok := strings.Cut(line, "││"); ok { // leave out the sidebar
+			line = right
+		}
+		panel.WriteString(line)
+	}
+	if !strings.Contains(unwrap.Replace(panel.String()), unwrap.Replace(part)) {
 		d.t.Fatalf("no %q in:\n%s", part, d.view())
 	}
 }
