@@ -7,6 +7,22 @@ A terminal tool for [Claude Code](https://code.claude.com) on macOS, Linux, and 
 
 ## Install
 
+macOS and Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/QuantumStask/ClaudeMate/main/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/QuantumStask/ClaudeMate/main/install.ps1 | iex
+```
+
+The script downloads the latest release, compares its checksum, and puts the program in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\ClaudeMate` on Windows. Set `CLAUDEMATE_INSTALL_DIR` to use another folder. Run it again to update.
+
+### Install by hand
+
 Download the archive for your system from the [latest release](https://github.com/QuantumStask/ClaudeMate/releases/latest):
 
 | System | Archive |
