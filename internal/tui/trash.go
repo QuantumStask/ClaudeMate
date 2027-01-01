@@ -92,13 +92,15 @@ func (s *trashScreen) Update(msg tea.Msg) tea.Cmd {
 		s.finish(msg.note, msg.err)
 		s.busy = "Loading..." // the list still shows entries that are gone
 		return s.Init()
-	case tea.KeyPressMsg:
-		if cmd, done := s.blocked(msg.String()); done {
-			return cmd
-		}
-		return s.key(msg.String())
 	}
 	return nil
+}
+
+func (s *trashScreen) Press(key string) tea.Cmd {
+	if cmd, done := s.blocked(key); done {
+		return cmd
+	}
+	return s.key(key)
 }
 
 func (s *trashScreen) key(key string) tea.Cmd {
@@ -174,14 +176,19 @@ func (s *trashScreen) View(width, _ int, active bool) content {
 			styleFaint.Render("  "+column("PROJECT", nameWidth)+"    SIZE  "+column("REASON", 18)+"  EXPIRES"))
 	}
 	focus := len(lines) + s.cursor
+	var hits []hit
 	for i, e := range s.entries {
+		hits = append(hits, hit{len(lines), 0, width, func() tea.Cmd {
+			s.cursor = i
+			return nil
+		}})
 		lines = append(lines, row(s.row(e, nameWidth), active && i == s.cursor, width))
 	}
 	feedback := s.status()
 	if len(s.broken) > 0 && s.ask == nil {
 		feedback = "\n" + errorText(firstProblem(s.broken)) + feedback
 	}
-	return content{body: strings.Join(lines, "\n"), focus: focus, feedback: feedback}
+	return content{body: strings.Join(lines, "\n"), hits: hits, focus: focus, feedback: feedback}
 }
 
 func (s *trashScreen) Keys() string {

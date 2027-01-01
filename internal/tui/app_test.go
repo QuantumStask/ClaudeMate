@@ -182,14 +182,14 @@ func (d *driver) wantNot(part string) {
 func TestNavigation(t *testing.T) {
 	d, _ := newDeps(t)
 	dr := start(t, d)
-	dr.want("› 🏠 Overview", "Author     QuantumStask")
+	dr.want("› Overview", "Author     QuantumStask")
 	dr.press("enter") // the overview has nothing to open
 	dr.press("down", "down")
-	dr.want("› 📦 Trash", "Trash is empty", "enter open")
+	dr.want("› Trash", "Trash is empty", "enter open")
 	dr.press("enter")
-	dr.want("› 📦 Trash", "D delete all")
+	dr.want("› Trash", "D delete all")
 	dr.press("esc")
-	dr.want("› 📦 Trash", "enter open")
+	dr.want("› Trash", "enter open")
 	dr.press("?")
 	dr.want("HELP", "put the session back")
 	dr.press("q") // only closes the help
@@ -270,14 +270,6 @@ func TestBackgroundChangesColors(t *testing.T) {
 	dr.send(tea.BackgroundColorMsg{Color: color.White})
 	if dr.app.View().Content == dark {
 		t.Error("a light terminal gets the colors for a dark one")
-	}
-}
-
-func TestPlaceIconsTakeTwoCells(t *testing.T) {
-	for _, p := range places {
-		if ansi.StringWidth(p.icon) != 2 || len([]rune(p.icon)) != 1 {
-			t.Errorf("%s: icon takes %d cells", p.name, ansi.StringWidth(p.icon))
-		}
 	}
 }
 

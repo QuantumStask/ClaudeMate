@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -102,14 +103,18 @@ func (s *statuslineScreen) Update(msg tea.Msg) tea.Cmd {
 			s.saved = *msg.saved
 		}
 		return s.Init()
-	case tea.KeyPressMsg:
-		if cmd, done := s.blocked(msg.String()); done {
-			return cmd
-		}
-		return s.key(msg.String())
 	}
 	return nil
 }
+
+func (s *statuslineScreen) Press(key string) tea.Cmd {
+	if cmd, done := s.blocked(key); done {
+		return cmd
+	}
+	return s.key(key)
+}
+
+func (s *statuslineScreen) Leave(then tea.Cmd) tea.Cmd { return s.leave(s.dirty(), then) }
 
 func (s *statuslineScreen) key(key string) tea.Cmd {
 	count := len(s.line.Components)
@@ -119,30 +124,52 @@ func (s *statuslineScreen) key(key string) tea.Cmd {
 	case key == "down" || key == "j":
 		s.cursor = move(s.cursor, 1, count)
 	case key == "left" || key == "h":
-		s.selectPreset(-1)
+		s.selectPreset(cycle(config.PresetNames, s.line.Preset, -1))
 	case key == "right":
-		s.selectPreset(1)
+		s.selectPreset(cycle(config.PresetNames, s.line.Preset, 1))
 	case key == "|":
 		s.line.Separator = cycle(separators, s.line.Separator, 1)
 	case key == "i":
-		s.line.Icons = !s.line.Icons
+		s.nextIcons()
 	case key == "s":
 		return s.apply()
 	case key == "u":
 		return s.undo()
 	case key == "esc":
-		return s.leave(s.dirty(), closeScreen)
+		return s.Leave(closeScreen)
 	case key == "q":
-		return s.leave(s.dirty(), tea.Quit)
+		return s.Leave(tea.Quit)
 	case count > 0:
 		s.edit(key)
 	}
 	return nil
 }
 
-func (s *statuslineScreen) selectPreset(step int) {
-	s.line.Preset = cycle(config.PresetNames, s.line.Preset, step)
-	s.line.Components, _ = config.Preset(s.line.Preset)
+func (s *statuslineScreen) selectPreset(name string) {
+	s.line.Preset = name
+	s.line.Components, _ = config.Preset(name)
+}
+
+// nextIcons goes from symbols to Nerd Font icons, to none, and back.
+func (s *statuslineScreen) nextIcons() {
+	switch {
+	case !s.line.Icons:
+		s.line.Icons, s.line.NerdFont = true, false
+	case !s.line.NerdFont:
+		s.line.NerdFont = true
+	default:
+		s.line.Icons, s.line.NerdFont = false, false
+	}
+}
+
+func iconsTitle(c config.Statusline) string {
+	switch {
+	case !c.Icons:
+		return "icons: off"
+	case c.NerdFont:
+		return "icons: Nerd Font"
+	}
+	return "icons: symbols"
 }
 
 func (s *statuslineScreen) edit(key string) {
@@ -221,26 +248,43 @@ func (s *statuslineScreen) undo() tea.Cmd {
 }
 
 func (s *statuslineScreen) View(width, height int, active bool) content {
+	var hits []hit
+	click := func(line, from, to int, do func() tea.Cmd) { hits = append(hits, hit{line, from, to, do}) }
 	presets := " "
 	names := config.PresetNames
 	if !slices.Contains(names, s.line.Preset) {
 		names = append(slices.Clone(names), s.line.Preset)
 	}
 	for _, name := range names {
+		if from := ansi.StringWidth(presets) + 1; name != config.PresetCustom {
+			click(2, from, from+len(name)+2, func() tea.Cmd {
+				s.selectPreset(name)
+				return nil
+			})
+		}
 		if name == s.line.Preset {
 			presets += " " + pill("["+presetTitle(name)+"]")
 		} else {
 			presets += " " + styleFaint.Render(" "+presetTitle(name)+" ")
 		}
 	}
-	icons := "icons off"
-	if s.line.Icons {
-		icons = "icons on"
-	}
+	icons := iconsTitle(s.line)
+	click(4, 7, 7+len(icons), func() tea.Cmd { return s.Press("i") })
 	lines := []string{"", heading("PRESET"), presets, "", heading("PARTS") + styleFaint.Render("  "+icons)}
 	focus := len(lines) + s.cursor
 	for i, c := range s.line.Components {
 		part := toggle(c.Enabled) + "  " + column(componentTitles[c.ID], 15)
+		for _, zone := range []struct {
+			from, to int
+			key      string
+		}{{0, 25, "space"}, {25, 34, "l"}, {34, 45, "c"}, {45, 50, "b"}} {
+			if c.Enabled || zone.key == "space" {
+				click(len(lines), zone.from, zone.to, func() tea.Cmd {
+					s.cursor = i
+					return s.Press(zone.key)
+				})
+			}
+		}
 		if c.Enabled {
 			part += styleFaint.Render("line "+strconv.Itoa(c.Line)) + "   " + componentColors[c.Color].Render(column("■ "+c.Color, 11))
 			if config.HasBar(c.ID) {
@@ -261,7 +305,7 @@ func (s *statuslineScreen) View(width, height int, active bool) content {
 		preview = styleFaint.Render("nothing is turned on")
 	}
 	preview = "\n" + heading("PREVIEW") + styleFaint.Render("  ("+state+")") + "\n" + wrapParts(preview, s.line.Separator, max(1, width))
-	c := content{body: strings.Join(lines, "\n"), focus: focus, feedback: s.status()}
+	c := content{body: strings.Join(lines, "\n"), hits: hits, focus: focus, feedback: s.status()}
 	// The preview stays in sight while the parts scroll, unless it would leave
 	// no room for them or for a question.
 	if height >= 12 {
@@ -287,10 +331,10 @@ func (s *statuslineScreen) Keys() string {
 
 func (s *statuslineScreen) Help() string {
 	return "left, right  choose a preset\nup, down     move\nspace        turn a part on or off\n" +
-		"b            show a percentage as a bar or as text\ni            turn all icons on or off\n" +
+		"b            show a percentage as a bar or as text\ni            switch the icons: symbols, Nerd Font, or off\n" +
 		"c            change the color; auto is green, yellow from 50%, red from 80%\n" +
 		"l            switch between line 1 and 2\nJ, K         move a part down or up\n" +
 		"|            change the separator\ns            save and use in Claude Code\n" +
 		"u            bring back the previous status line\nesc          back\nq            quit\n\n" +
-		"Claude Code reports limits only for paid plans, after the first answer of a session."
+		"Nerd Font icons need such a font in the terminal. Claude Code reports limits only for paid plans, after the first answer of a session."
 }

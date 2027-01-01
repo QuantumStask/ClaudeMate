@@ -10,6 +10,7 @@ import (
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/QuantumStask/ClaudeMate/internal/cleanup"
 	"github.com/QuantumStask/ClaudeMate/internal/config"
@@ -172,16 +173,23 @@ func (c *cleanupScreen) Update(msg tea.Msg) tea.Cmd {
 		return c.checkJob()
 	case saveFailedMsg:
 		c.finish("", msg.err)
-	case tea.KeyPressMsg:
-		if c.preview != nil {
-			return c.previewKey(msg)
-		}
-		if cmd, done := c.blocked(msg.String()); done {
-			return cmd
-		}
-		return c.key(msg.String())
 	}
 	return nil
+}
+
+func (c *cleanupScreen) Press(key string) tea.Cmd {
+	if c.preview != nil {
+		return c.previewKey(key)
+	}
+	if cmd, done := c.blocked(key); done {
+		return cmd
+	}
+	return c.key(key)
+}
+
+func (c *cleanupScreen) Leave(then tea.Cmd) tea.Cmd {
+	c.preview = nil // it would hide the question
+	return c.leave(c.dirty(), then)
 }
 
 func runNote(r cleanup.Result) string {
@@ -217,9 +225,9 @@ func (c *cleanupScreen) key(key string) tea.Cmd {
 	case key == "s":
 		return c.save()
 	case key == "esc":
-		return c.leave(c.dirty(), closeScreen)
+		return c.Leave(closeScreen)
 	case key == "q":
-		return c.leave(c.dirty(), tea.Quit)
+		return c.Leave(tea.Quit)
 	}
 	if c.rules != rules {
 		return c.scanSoon()
@@ -350,18 +358,26 @@ func (c *cleanupScreen) openPreview() {
 	c.preview = &v
 }
 
-func (c *cleanupScreen) previewKey(msg tea.KeyPressMsg) tea.Cmd {
-	switch msg.String() {
+func (c *cleanupScreen) previewKey(key string) tea.Cmd {
+	switch key {
 	case "esc", "p":
 		c.preview = nil
-		return nil
 	case "q":
-		c.preview = nil
-		return c.leave(c.dirty(), tea.Quit)
+		return c.Leave(tea.Quit)
+	case "up", "k":
+		c.preview.ScrollUp(1)
+	case "down", "j":
+		c.preview.ScrollDown(1)
+	case "pgup", "b":
+		c.preview.PageUp()
+	case "pgdown", "f", "space":
+		c.preview.PageDown()
+	case "u", "ctrl+u":
+		c.preview.HalfPageUp()
+	case "d", "ctrl+d":
+		c.preview.HalfPageDown()
 	}
-	v, cmd := c.preview.Update(msg)
-	c.preview = &v
-	return cmd
+	return nil
 }
 
 // matches describes the plan; before and after go around the size.
@@ -387,6 +403,18 @@ func whenText(s config.Schedule) string {
 	return fmt.Sprintf("%s at %02d:%02d", day, s.Hour, s.Minute)
 }
 
+// valueColumn is where the value of a row starts: after the mark, the name, the
+// switch, and a space.
+const valueColumn = 2 + 25 + 6 + 1
+
+// line is where View draws a row.
+func (c *cleanupScreen) line(row int) int {
+	if row >= rowSchedule {
+		return row + 4 // below the second heading
+	}
+	return row + 2
+}
+
 func (c *cleanupScreen) View(width, height int, active bool) content {
 	if c.preview != nil {
 		c.preview.SetWidth(max(1, width))
@@ -399,13 +427,34 @@ func (c *cleanupScreen) View(width, height int, active bool) content {
 		}
 		return "  " + styleAsk.Render(s)
 	}
+	var hits []hit
+	click := func(at, from, to int, key string) {
+		hits = append(hits, hit{c.line(at), from, to, func() tea.Cmd {
+			c.cursor = at
+			return c.Press(key)
+		}})
+	}
+	// The arrows around the selected value change it. Elsewhere on a value, a
+	// click selects the row.
+	clickValue := func(at int, s string) {
+		if active && at == c.cursor {
+			end := valueColumn + ansi.StringWidth(s) + 2
+			click(at, valueColumn-1, valueColumn+2, "left")
+			click(at, end, end+3, "right")
+		}
+		click(at, valueColumn-1, width, "")
+	}
 	rule := func(at int, name string, on bool, extra string) string {
 		s := column(name, 25) + toggle(on)
+		click(at, 0, valueColumn-1, "space")
 		if extra != "" {
 			s += " " + value(at, extra)
+			clickValue(at, extra)
 		}
 		return row(s, active && at == c.cursor, width)
 	}
+	click(rowTrashDays, 0, valueColumn-1, "")
+	clickValue(rowTrashDays, text.Count(c.rules.TrashDays, "day"))
 	lines := []string{"", heading("RULES"),
 		rule(rowOld, "Older than", c.rules.OldSessions, text.Count(c.rules.OldDays, "day")),
 		rule(rowEmpty, "Empty sessions", c.rules.EmptySessions, ""),
@@ -415,10 +464,6 @@ func (c *cleanupScreen) View(width, height int, active bool) content {
 		rule(rowSchedule, "Clean automatically", c.when.Enabled, whenText(c.when)),
 		row(column("Keep in trash", 32)+value(rowTrashDays, text.Count(c.rules.TrashDays, "day")), active && c.cursor == rowTrashDays, width),
 		"", heading("READY TO CLEAN")}
-	focus := c.cursor + 2
-	if c.cursor >= rowSchedule {
-		focus += 2 // the next heading
-	}
 	switch {
 	case c.scanning:
 		lines = append(lines, "  Scanning...")
@@ -448,7 +493,7 @@ func (c *cleanupScreen) View(width, height int, active bool) content {
 	if c.ask != nil {
 		feedback = "" // the question needs the room
 	}
-	return content{body: strings.Join(lines, "\n"), focus: focus, feedback: feedback + c.status()}
+	return content{body: strings.Join(lines, "\n"), hits: hits, focus: c.line(c.cursor), feedback: feedback + c.status()}
 }
 
 func (c *cleanupScreen) Keys() string {

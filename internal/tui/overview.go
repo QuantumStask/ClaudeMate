@@ -170,33 +170,45 @@ func (o *overview) View(width, height int, _ bool) content {
 		title = gradientText(logo)
 	}
 	info := strings.Join([]string{
-		"🔖 " + styleFaint.Render("Version    ") + styleGood.Render(o.deps.Version),
-		"📜 " + styleFaint.Render("License    ") + license,
-		"👤 " + styleFaint.Render("Author     ") + author,
-		"🔗 " + styleFaint.Render("Source     ") + styleInfo.Underline(true).Render(sourceURL),
+		styleFaint.Render("Version    ") + styleGood.Render(o.deps.Version),
+		styleFaint.Render("License    ") + license,
+		styleFaint.Render("Author     ") + author,
+		styleFaint.Render("Source     ") + styleInfo.Underline(true).Render(sourceURL),
 	}, "\n")
-	parts := []string{title, styleFaint.Render(tagline), info, drawCards(cards, width)}
-	feedback := strings.TrimPrefix(o.status(), "\n")
-	if need := 19; height < need || o.err != nil {
-		parts = []string{title, info, listCards(cards)}
+	above := []string{title, styleFaint.Render(tagline), info}
+	boxes, hits := drawCards(cards, width)
+	if height < 19 || o.err != nil {
+		above = []string{title, info}
+		boxes, hits = listCards(cards, width)
 	}
+	body := "\n" + strings.Join(above, "\n\n") + "\n\n"
+	for i := range hits {
+		hits[i].line += strings.Count(body, "\n")
+	}
+	body += boxes
 	if o.lastRun != "" {
-		parts = append(parts, styleFaint.Render(o.lastRun))
+		body += "\n\n" + styleFaint.Render(o.lastRun)
 	}
-	return content{body: "\n" + strings.Join(parts, "\n\n"), feedback: feedback}
+	return content{body: body, hits: hits, feedback: strings.TrimPrefix(o.status(), "\n")}
 }
 
 func cardColors() []color.Color { return []color.Color{theme.good, theme.warn, theme.info} }
 
-func drawCards(cards [3]card, width int) string {
-	const smallest = 18 // the longest title and the border
+// drawCards returns the cards and the cells of each one that can be clicked.
+func drawCards(cards [3]card, width int) (string, []hit) {
+	const smallest = 18 // "Tomorrow 12:00" and the border
 	if width < 3*smallest {
-		return listCards(cards)
+		return listCards(cards, width)
 	}
 	gap := min(1, (width-3*smallest)/2)
 	size := min((width-2*gap)/3, 24)
 	var boxes []string
+	var hits []hit
 	for i, c := range cards {
+		from := i * (size + gap)
+		for line := range 5 {
+			hits = append(hits, hit{line, from, from + size, func() tea.Cmd { return jumpTo(i + 1) }})
+		}
 		if i > 0 {
 			boxes = append(boxes, strings.Repeat(" ", gap))
 		}
@@ -204,22 +216,24 @@ func drawCards(cards [3]card, width int) string {
 		inner := size - 4
 		boxes = append(boxes, lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(tint).
 			Width(size).Padding(0, 1).Render(
-			lipgloss.NewStyle().Foreground(tint).Bold(true).Render(places[i+1].title())+"\n"+
+			lipgloss.NewStyle().Foreground(tint).Bold(true).Render(places[i+1])+"\n"+
 				styleBold.Render(column(c.state, inner))+"\n"+styleFaint.Render(column(c.detail, inner))))
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, boxes...)
+	return lipgloss.JoinHorizontal(lipgloss.Top, boxes...), hits
 }
 
-func listCards(cards [3]card) string {
+func listCards(cards [3]card, width int) (string, []hit) {
 	var lines []string
+	var hits []hit
 	for i, c := range cards {
-		line := lipgloss.NewStyle().Foreground(cardColors()[i]).Bold(true).Render(column(places[i+1].title(), 16)) + c.state
+		line := lipgloss.NewStyle().Foreground(cardColors()[i]).Bold(true).Render(column(places[i+1], 13)) + c.state
 		if c.detail != "" {
 			line += styleFaint.Render(" · " + c.detail)
 		}
 		lines = append(lines, line)
+		hits = append(hits, hit{i, 0, width, func() tea.Cmd { return jumpTo(i + 1) }})
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n"), hits
 }
 
 func (o *overview) Keys() string { return "" }
@@ -228,5 +242,5 @@ func (o *overview) Help() string {
 	return "Cleanup      choose what is cleaned and when\n" +
 		"Trash        restore or delete cleaned sessions\n" +
 		"Status line  design the status line of Claude Code\n\n" +
-		"up, down     move\nenter        open\nq            quit"
+		"up, down     move\nenter        open\nmouse        click a screen, a card, or a key\nq            quit"
 }

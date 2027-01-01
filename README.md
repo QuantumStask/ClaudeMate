@@ -49,7 +49,7 @@ The programs are not signed, so the system may warn you the first time. Compare 
 
 | Command | What it does |
 |---|---|
-| `claudemate` | Opens the interface. Press `?` on any screen to see its keys. |
+| `claudemate` | Opens the interface. Use the keys or click. Press `?` on any screen to see its keys. Most terminals select text while you hold `Shift` or `Option`. |
 | `claudemate clean` | Cleans now with the saved rules. The schedule runs this. Add `--dry-run` to only list what would move. |
 | `claudemate statusline` | Prints the status line. Claude Code runs this. |
 
@@ -79,11 +79,11 @@ Cleaned sessions stay in the trash for 7 days by default (**Keep in trash** on t
 
 ### Status line
 
-Choose a preset (Minimal, Developer, Usage, or Full), or turn parts on and off, reorder them, and change their color and line. Press `b` to show a percentage as a bar or as text, and `i` to turn the icons on or off. Press `s` to apply.
+Choose a preset (Minimal, Developer, Usage, or Full), or turn parts on and off, reorder them, and change their color and line. Press `b` to show a percentage as a bar or as text, and `i` to switch the icons: plain symbols, [Nerd Font](https://www.nerdfonts.com) icons for terminals with such a font, or none. Press `s` to apply.
 
 ```text
-🤖 Opus │ 🌿 main │ 🧠 ████░░░░░░ 42% │ 💰 $1.25
-⏳ 5h ██████░░░░ 62% 2h10m │ 📅 7d ██░░░░░░░░ 18% 4d
+◆ Opus │ ⎇ main │ ◔ ctx ████░░░░░░ 42% │ $1.25
+◷ 5h ██████░░░░ 62% 2h10m │ ▦ 7d ██░░░░░░░░ 18% 4d
 ```
 
 The limits show how much is used and the time until the reset. With the color `auto`, a percentage is green, yellow from 50%, and red from 80%. Claude Code reports limits only for paid plans, after the first answer of a session.
@@ -92,7 +92,7 @@ ClaudeMate changes only `statusLine` in your Claude Code `settings.json`, and re
 
 ## Files
 
-ClaudeMate keeps its settings, trash, and backup of your status line in `~/.claudemate`. Set `CLAUDEMATE_HOME` to use another folder. Versions before 0.2 cannot read settings saved by 0.2 or later. It reads Claude Code data from `~/.claude`, or from `CLAUDE_CONFIG_DIR` when that is set.
+ClaudeMate keeps its settings, trash, and backup of your status line in `~/.claudemate`. Set `CLAUDEMATE_HOME` to use another folder. Older versions may refuse settings saved by a newer one. It reads Claude Code data from `~/.claude`, or from `CLAUDE_CONFIG_DIR` when that is set.
 
 ## Uninstall
 

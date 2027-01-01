@@ -87,15 +87,21 @@ func TestRenderWidth(t *testing.T) {
 func TestRenderIconsFitStandardWidth(t *testing.T) {
 	c := preset(t, "full")
 	c.Icons = true
-	want := "🤖 Opus │ 📁 ClaudeMate │ 🌿 main │ 📝 +12 -3 │ 🔀 PR #7 │ 💰 $1.25\n" +
-		"🧠 ████░░░░░░ 42% │ ⏳ 5h ██████░░░░ 62% 2h10m │ 📅 7d ██░░░░░░░░ 18% 4d"
+	want := "◆ Opus │ ▸ ClaudeMate │ ⎇ main │ ± +12 -3 │ ⇄ PR #7 │ $1.25\n" +
+		"◔ ctx ████░░░░░░ 42% │ ◷ 5h ██████░░░░ 62% 2h10m │ ▦ 7d ██░░░░░░░░ 18% 4d"
 	if got := ansi.Strip(Render(Sample(), c, 80, SampleTime)); got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 	for _, id := range config.ComponentIDs {
-		if got := ansi.StringWidth(icons[id]); got != 2 || len([]rune(icons[id])) != 1 {
-			t.Errorf("icon of %s: %d cells", id, got)
+		for name, set := range map[string]map[string]string{"symbols": symbols, "Nerd Font": nerdFont} {
+			if want := map[bool]int{true: 0, false: 1}[id == "cost"]; ansi.StringWidth(set[id]) != want || len([]rune(set[id])) != want {
+				t.Errorf("%s: icon of %s is %q", name, id, set[id])
+			}
 		}
+	}
+	c.NerdFont = true
+	if got := ansi.Strip(Render(Sample(), c, 80, SampleTime)); !strings.HasPrefix(got, "\uf2db Opus │ \uf07b ClaudeMate") {
+		t.Errorf("Nerd Font: got %q", got)
 	}
 }
 

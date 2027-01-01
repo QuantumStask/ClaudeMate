@@ -64,7 +64,7 @@ func TestOverviewOnSmallTerminals(t *testing.T) {
 	d, _ := newDeps(t)
 	dr := start(t, d)
 	dr.send(tea.WindowSizeMsg{Width: 60, Height: 20})
-	dr.want("›Overview", " Status line", "▀█▄▄ ██▄▄", "Version    1.2.3", "🎨 Status line  Not applied")
+	dr.want("›Overview", " Status line", "▀█▄▄ ██▄▄", "Version    1.2.3", "Status line  Not applied")
 	dr.send(tea.WindowSizeMsg{Width: 50, Height: 20})
 	dr.want("ClaudeMate", "Version    1.2.3")
 	dr.wantNot("▀█▄▄")
@@ -89,7 +89,7 @@ func TestOverviewWithBrokenConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	dr = start(t, d)
-	dr.want("🧹 Cleanup      Unknown", "🎨 Status line  Unknown")
+	dr.want("Cleanup      Unknown", "Status line  Unknown")
 	dr.wantWrapped("config.json")
 }
 

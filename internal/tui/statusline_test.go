@@ -21,13 +21,13 @@ func startStatusline(t *testing.T, d Deps) *driver {
 func TestPresetSelection(t *testing.T) {
 	d, _ := newDeps(t)
 	dr := startStatusline(t, d)
-	dr.want("[Developer]", "🤖 Opus │ 📁 ClaudeMate │ 🌿 main │ 🧠 ████░░░░░░ 42%")
+	dr.want("[Developer]", "◆ Opus │ ▸ ClaudeMate │ ⎇ main │ ◔ ctx ████░░░░░░ 42%")
 	dr.press("right")
-	dr.want("[Usage]", "⏳ 5h ██████░░░░ 62% 2h10m │ 📅 7d ██░░░░░░░░ 18% 4d")
+	dr.want("[Usage]", "◷ 5h ██████░░░░ 62% 2h10m │ ▦ 7d ██░░░░░░░░ 18% 4d")
 	dr.press("left", "left")
-	dr.want("[Minimal]", "🤖 Opus │ 📁 ClaudeMate │ 🌿 main")
+	dr.want("[Minimal]", "◆ Opus │ ▸ ClaudeMate │ ⎇ main")
 	dr.press("space")
-	dr.want("[Custom]", "📁 ClaudeMate │ 🌿 main", "press s to apply")
+	dr.want("[Custom]", "▸ ClaudeMate │ ⎇ main", "press s to apply")
 	dr.wantNot("Opus")
 	dr.press("left")
 	dr.want("[Full]")
@@ -40,9 +40,9 @@ func TestReorderAndColor(t *testing.T) {
 	s := dr.app.screen.(*statuslineScreen)
 	color := s.line.Components[0].Color
 	dr.press("J")
-	dr.want("ClaudeMate │ 🤖 Opus")
+	dr.want("ClaudeMate │ ◆ Opus")
 	dr.press("K", "K") // the second one has no room to move
-	dr.want("Opus │ 📁 ClaudeMate")
+	dr.want("Opus │ ▸ ClaudeMate")
 	dr.press("c")
 	if s.line.Components[0].Color == color {
 		t.Error("the color did not change")
@@ -54,7 +54,7 @@ func TestReorderAndColor(t *testing.T) {
 	dr.press("l")
 	for _, separator := range []string{" | ", " · ", "  ", " │ "} {
 		dr.press("|")
-		dr.want("Opus" + separator + "📁 ClaudeMate")
+		dr.want("Opus" + separator + "▸ ClaudeMate")
 	}
 	if s.saved.Components[0].Color != color {
 		t.Error("the saved design changed too")
@@ -109,10 +109,10 @@ func TestLongPreviewIsShownInFull(t *testing.T) {
 	dr := startStatusline(t, d)
 	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 60, Height: 20}} {
 		dr.send(size)
-		dr.want("› ━● on   Model", "🤖 Opus", "🔀 PR #7", "💰 $1.25", "📅 7d ██░░░░░░░░ 18% 4d")
+		dr.want("› ━● on   Model", "◆ Opus", "⇄ PR #7", "$1.25", "▦ 7d ██░░░░░░░░ 18% 4d")
 	}
 	dr.press("space", "esc")
-	dr.want("📁 ClaudeMate", "y/n")
+	dr.want("▸ ClaudeMate", "y/n")
 	dr.send(tea.WindowSizeMsg{Width: 80, Height: 12})
 	dr.want("y/n")
 }
@@ -149,8 +149,12 @@ func TestBarAndIconKeys(t *testing.T) {
 		dr.press("down")
 	}
 	dr.want("› ━● on   5-hour limit")
-	dr.press("b", "i")
-	dr.want("5h 62% 2h10m │ 7d ██", "icons off", "[Custom]")
+	dr.press("b")
+	dr.want("◷ 5h 62% 2h10m │ ▦ 7d ██", "icons: symbols", "[Custom]")
+	dr.press("i")
+	dr.want("\uf017 5h 62%", "icons: Nerd Font")
+	dr.press("i")
+	dr.want("5h 62% 2h10m │ 7d ██", "icons: off")
 	dr.press("s")
 	if got := loadConfig(t, d).Statusline; got.Icons || got.Components[7].Bar || !got.Components[8].Bar {
 		t.Fatalf("got %+v", got)

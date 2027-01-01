@@ -55,9 +55,11 @@ type Schedule struct {
 
 // Statusline describes the status line. Components are shown in slice order.
 type Statusline struct {
-	Preset     string      `json:"preset"`
-	Separator  string      `json:"separator"`
-	Icons      bool        `json:"icons"`
+	Preset    string `json:"preset"`
+	Separator string `json:"separator"`
+	Icons     bool   `json:"icons"`
+	// NerdFont picks icons that need a patched font in the terminal.
+	NerdFont   bool        `json:"nerd_font,omitempty"`
 	Components []Component `json:"components"`
 }
 

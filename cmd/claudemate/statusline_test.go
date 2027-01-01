@@ -29,7 +29,7 @@ func TestStatuslineBrokenConfig(t *testing.T) {
 	}
 	input := `{"model":{"display_name":"Opus"},"context_window":{"used_percentage":5},"pr":{"number":7}}`
 	code, out, errOut := runCLI(t, input, "statusline", "--home", home)
-	if code != 0 || ansi.Strip(out) != "🤖 Opus │ 🧠 █░░░░░░░░░ 5% │ 🔀 PR #7\n" || !strings.Contains(errOut, "config.json") {
+	if code != 0 || ansi.Strip(out) != "◆ Opus │ ◔ ctx █░░░░░░░░░ 5% │ ⇄ PR #7\n" || !strings.Contains(errOut, "config.json") {
 		t.Fatalf("got code %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
@@ -37,7 +37,7 @@ func TestStatuslineBrokenConfig(t *testing.T) {
 func TestStatuslineEnvironment(t *testing.T) {
 	t.Setenv("COLUMNS", "9")
 	t.Setenv("NO_COLOR", "1")
-	if _, out, _ := runCLI(t, `{"model":{"display_name":"Long name"}}`, "statusline"); out != "🤖 L…\n" {
+	if _, out, _ := runCLI(t, `{"model":{"display_name":"Long name"}}`, "statusline"); out != "◆ Lo…\n" {
 		t.Errorf("got %q", out)
 	}
 }

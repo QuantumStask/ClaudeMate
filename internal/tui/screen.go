@@ -18,6 +18,13 @@ type screen interface {
 	// View draws the screen for a panel of this size. active is false while the
 	// user is still choosing a place.
 	View(width, height int, active bool) content
+	// Press handles a key, or a click that stands for it.
+	Press(key string) tea.Cmd
+	// Leave runs then, after a question when there are unsaved changes.
+	Leave(then tea.Cmd) tea.Cmd
+	// Asking reports an open question, and Blocked also running work.
+	Asking() bool
+	Blocked() bool
 	// Keys is the short help below the panel while the screen is open.
 	Keys() string
 	// Help describes the keys, one per line.
@@ -97,6 +104,15 @@ func (b *base) blocked(key string) (tea.Cmd, bool) {
 	}
 	return nil, b.busy != ""
 }
+
+func (b *base) Asking() bool { return b.ask != nil }
+
+func (b *base) Blocked() bool { return b.ask != nil || b.busy != "" }
+
+// Press and Leave are for screens without keys and changes.
+func (b *base) Press(string) tea.Cmd { return nil }
+
+func (b *base) Leave(then tea.Cmd) tea.Cmd { return then }
 
 // leave runs then, after asking when there are unsaved changes.
 func (b *base) leave(dirty bool, then tea.Cmd) tea.Cmd {
