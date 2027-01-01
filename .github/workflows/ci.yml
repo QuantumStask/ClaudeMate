@@ -61,7 +61,7 @@ jobs:
               sh < install.sh
             fi
           }
-          gh release download --dir release
+          gh release download --pattern '*' --dir release
           python -m http.server 8765 --bind 127.0.0.1 --directory release &
           trap 'kill $!' EXIT
           curl -fsS --retry 10 --retry-connrefused -o /dev/null "$CLAUDEMATE_DOWNLOAD_URL/checksums.txt"
