@@ -11,8 +11,8 @@ Download the archive for your system from the [latest release](https://github.co
 
 | System | Archive |
 |---|---|
-| macOS, Apple silicon | `claudemate_darwin_arm64.tar.gz` |
-| macOS, Intel | `claudemate_darwin_amd64.tar.gz` |
+| macOS, Apple silicon | `claudemate_macos_arm64.tar.gz` |
+| macOS, Intel | `claudemate_macos_amd64.tar.gz` |
 | Linux | `claudemate_linux_amd64.tar.gz` or `claudemate_linux_arm64.tar.gz` |
 | Windows | `claudemate_windows_amd64.zip` or `claudemate_windows_arm64.zip` |
 

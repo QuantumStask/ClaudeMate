@@ -10,7 +10,7 @@ builds:
     ldflags: ["-s -w -X main.version={{ .Version }}"]
 
 archives:
-  - name_template: "claudemate_{{ .Os }}_{{ .Arch }}"
+  - name_template: 'claudemate_{{ if eq .Os "darwin" }}macos{{ else }}{{ .Os }}{{ end }}_{{ .Arch }}'
     formats: [tar.gz]
     format_overrides:
       - goos: windows
