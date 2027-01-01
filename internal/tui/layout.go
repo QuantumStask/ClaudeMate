@@ -3,12 +3,13 @@ package tui
 import (
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
 const (
-	sidebarWidth = 19
+	sidebarWidth = 18
 	minWide      = 80 // below this the sidebar becomes a row of tabs
 	maxWidth     = 100
 	maxHeight    = 28
@@ -19,17 +20,20 @@ const (
 // content is what a screen shows in the panel.
 type content struct {
 	body     string
+	hits     []hit  // what can be clicked in body
 	focus    int    // the line of body that has to stay visible
 	feedback string // always visible, at the bottom
 	help     string // entries are separated by three spaces
 }
 
-type place struct{ icon, name string }
+// hit is a part of one line of a body that reacts to a click.
+type hit struct {
+	line, from, to int // the cells from up to, but not including, to
+	do             func() tea.Cmd
+}
 
 // places are the screens in the order of the sidebar.
-var places = []place{{"🏠", "Overview"}, {"🧹", "Cleanup"}, {"📦", "Trash"}, {"🎨", "Status line"}}
-
-func (p place) title() string { return p.icon + " " + p.name }
+var places = []string{"Overview", "Cleanup", "Trash", "Status line"}
 
 // layout is the size of the parts for one terminal size.
 type layout struct {
@@ -71,29 +75,33 @@ func shell(l layout, c content, at int, open bool, version string) string {
 // fill returns exactly height lines: the part of the body around the focus,
 // then the feedback.
 func fill(c content, width, height int) string {
-	var feedback []string
-	if c.feedback != "" {
-		feedback = strings.Split(lipgloss.Wrap(c.feedback, width, ""), "\n")
-		if room := max(1, height-1); len(feedback) > room {
-			feedback = feedback[:room]
-		}
-	}
+	feedback := feedbackLines(c, width, height)
 	body := strings.Split(fit(c.body, width), "\n")
-	room := height - len(feedback)
-	if len(body) > room {
-		first := max(0, min(c.focus-room/2, len(body)-room))
-		body = body[first : first+room]
-	}
+	first, room := window(c, len(body), height-len(feedback))
+	body = body[first:min(first+room, len(body))]
 	for len(body) < room {
 		body = append(body, "")
 	}
 	return strings.Join(append(body, feedback...), "\n")
 }
 
+func feedbackLines(c content, width, height int) []string {
+	if c.feedback == "" {
+		return nil
+	}
+	lines := strings.Split(lipgloss.Wrap(c.feedback, width, ""), "\n")
+	return lines[:min(len(lines), max(1, height-1))]
+}
+
+// window returns the first visible line of a body and how many lines fit.
+func window(c content, lines, room int) (first, count int) {
+	return max(0, min(c.focus-room/2, lines-room)), room
+}
+
 func sidebar(at int, open bool, height int, version string) string {
 	const inner = sidebarWidth - 2
 	var lines []string
-	gap := height >= len(places)*2+6
+	gap := hasRobot(height)
 	if gap {
 		for line := range strings.Lines(mascot()) {
 			lines = append(lines, " "+strings.TrimSuffix(line, "\n"))
@@ -115,27 +123,31 @@ func sidebar(at int, open bool, height int, version string) string {
 		Width(sidebarWidth).Render(strings.Join(lines[:height], "\n"))
 }
 
+// hasRobot reports whether the sidebar has room for the robot and for a blank
+// line above each place.
+func hasRobot(height int) bool { return height >= len(places)*2+6 }
+
 // navigation draws one place. Once a screen is open, the bright selection is in
 // the screen and the place is only marked.
-func navigation(p place, current, open bool, width int) string {
+func navigation(name string, current, open bool, width int) string {
 	switch {
 	case current && open:
-		return styleAccent.Render(column("› "+p.title(), width))
+		return styleAccent.Render(column("› "+name, width))
 	case current:
-		return row(p.title(), true, width)
+		return row(name, true, width)
 	}
-	return styleFaint.Render(column("  "+p.title(), width))
+	return styleFaint.Render(column("  "+name, width))
 }
 
 func tabs(at int, open bool, width int) string {
 	var line string
 	for i, p := range places {
-		label := " " + p.name + " "
+		label := " " + p + " "
 		switch {
 		case i == at && open:
-			line += styleAccent.Render("›" + p.name + " ")
+			line += styleAccent.Render("›" + p + " ")
 		case i == at:
-			line += pill("›" + p.name + " ")
+			line += pill("›" + p + " ")
 		default:
 			line += styleFaint.Render(label)
 		}

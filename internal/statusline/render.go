@@ -21,11 +21,23 @@ var colorCodes = map[string]string{
 	"red": "31", "green": "32", "yellow": "33", "blue": "34", "magenta": "35", "cyan": "36", "gray": "90",
 }
 
-// Each icon is one character that takes two cells in every terminal.
-var icons = map[string]string{
-	"model": "🤖", "directory": "📁", "git_branch": "🌿", "context": "🧠", "lines": "📝",
-	"pr": "🔀", "cost": "💰", "limit_5h": "⏳", "limit_7d": "📅",
-}
+// Each icon is one character that takes one cell. The cost has its dollar sign.
+var (
+	symbols = map[string]string{
+		"model": "◆", "directory": "▸", "git_branch": "⎇", "context": "◔", "lines": "±",
+		"pr": "⇄", "limit_5h": "◷", "limit_7d": "▦",
+	}
+	nerdFont = map[string]string{
+		"model":      "\uf2db", // microchip
+		"directory":  "\uf07b", // folder
+		"git_branch": "\ue0a0", // branch
+		"context":    "\uf0e4", // gauge
+		"lines":      "\uf440", // diff
+		"pr":         "\uf407", // pull request
+		"limit_5h":   "\uf017", // clock
+		"limit_7d":   "\uf073", // calendar
+	}
+)
 
 const barCells = 10
 
@@ -41,7 +53,7 @@ func Render(in Input, c config.Statusline, width int, now time.Time) string {
 			if !component.Enabled || component.Line != line {
 				continue
 			}
-			if value := render(component, in, c.Icons, now); value != "" {
+			if value := render(component, in, icon(component.ID, c), now); value != "" {
 				parts = append(parts, value)
 			}
 		}
@@ -57,29 +69,33 @@ func Render(in Input, c config.Statusline, width int, now time.Time) string {
 	return strings.Join(rows, "\n")
 }
 
-func render(c config.Component, in Input, withIcon bool, now time.Time) string {
-	value := ""
+// icon returns the icon of a component with a space after it, or nothing.
+func icon(id string, c config.Statusline) string {
+	set := symbols
+	if c.NerdFont {
+		set = nerdFont
+	}
+	if !c.Icons || set[id] == "" {
+		return ""
+	}
+	return set[id] + " "
+}
+
+func render(c config.Component, in Input, icon string, now time.Time) string {
 	if config.HasBar(c.ID) {
-		value = usage(c, in, withIcon, now)
-	} else if plain := text.Clean(componentText(c.ID, in)); plain != "" {
-		value = paint(plain, c.Color)
+		return usage(c, in, icon, now)
 	}
-	if value != "" && withIcon {
-		value = icons[c.ID] + " " + value
+	value := text.Clean(componentText(c.ID, in))
+	if value == "" {
+		return ""
 	}
-	return value
+	return paint(icon+value, c.Color)
 }
 
 // usage shows a percentage, as a bar when asked, and when a limit resets.
-func usage(c config.Component, in Input, withIcon bool, now time.Time) string {
-	var label string
-	var value, reset *float64
+func usage(c config.Component, in Input, icon string, now time.Time) string {
+	label, value, reset := "ctx ", in.ContextPercent, (*float64)(nil)
 	switch c.ID {
-	case "context":
-		value = in.ContextPercent
-		if !withIcon { // the icon says enough, and the room is needed for the limits
-			label = "ctx "
-		}
 	case "limit_5h":
 		label, value, reset = "5h ", in.Limit5h, in.Reset5h
 	case "limit_7d":
@@ -98,10 +114,10 @@ func usage(c config.Component, in Input, withIcon bool, now time.Time) string {
 	}
 	percent := fmt.Sprintf("%.0f%%", *value)
 	if !c.Bar {
-		return paint(label+percent+left, color)
+		return paint(icon+label+percent+left, color)
 	}
 	full := int(math.Round(max(0, min(*value, 100)) * barCells / 100))
-	return paint(label, "gray") + paint(strings.Repeat("█", full), color) +
+	return paint(icon, color) + paint(label, "gray") + paint(strings.Repeat("█", full), color) +
 		paint(strings.Repeat("░", barCells-full), "gray") + paint(" "+percent, color) + paint(left, "gray")
 }
 

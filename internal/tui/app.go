@@ -60,21 +60,44 @@ func (a *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		setBackground(msg.IsDark())
 	case closeMsg:
 		return a, a.visit(a.at)
+	case jumpMsg:
+		cmd := a.visit(msg.at)
+		a.open = msg.at > 0
+		return a, cmd
 	case tea.KeyPressMsg:
-		switch {
-		case msg.String() == "ctrl+c":
-			return a, tea.Quit
-		case a.help:
-			a.help = false
-			return a, nil
-		case msg.String() == "?":
-			a.help = true
-			return a, nil
-		case !a.open:
-			return a, a.navigate(msg.String())
+		return a, a.press(msg.String())
+	case tea.MouseClickMsg:
+		if msg.Button == tea.MouseLeft {
+			return a, a.click(msg.X, msg.Y)
 		}
+		return a, nil
+	case tea.MouseWheelMsg:
+		switch {
+		case a.help:
+		case msg.Button == tea.MouseWheelUp:
+			return a, a.press("up")
+		case msg.Button == tea.MouseWheelDown:
+			return a, a.press("down")
+		}
+		return a, nil
 	}
 	return a, a.screen.Update(msg)
+}
+
+func (a *app) press(key string) tea.Cmd {
+	switch {
+	case key == "ctrl+c":
+		return tea.Quit
+	case a.help:
+		a.help = false
+		return nil
+	case key == "?":
+		a.help = true
+		return nil
+	case !a.open:
+		return a.navigate(key)
+	}
+	return a.screen.Press(key)
 }
 
 func (a *app) navigate(key string) tea.Cmd {
@@ -98,13 +121,24 @@ func (a *app) navigate(key string) tea.Cmd {
 func (a *app) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "ClaudeMate"
 	if a.width == 0 { // the size is not known yet
 		return v
 	}
+	l, c := a.compose()
+	v.SetContent(shell(l, c, a.at, a.open, a.deps.Version))
+	return v
+}
+
+// compose returns what the window shows now and where.
+func (a *app) compose() (layout, content) {
 	help := "↑/↓ move   enter open   ? help   q quit"
 	if a.open {
 		help = a.screen.Keys()
+		if a.screen.Asking() {
+			help = "y yes   n no"
+		}
 	}
 	if a.help {
 		help = "any key close"
@@ -117,6 +151,5 @@ func (a *app) View() tea.View {
 		c = a.screen.View(l.width, l.height, a.open)
 	}
 	c.help = help
-	v.SetContent(shell(l, c, a.at, a.open, a.deps.Version))
-	return v
+	return l, c
 }
