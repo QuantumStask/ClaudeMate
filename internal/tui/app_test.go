@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,7 +50,7 @@ func newDeps(t *testing.T) (Deps, *fakeScheduler) {
 		t.Fatal(err)
 	}
 	f := &fakeScheduler{}
-	d := Deps{Home: t.TempDir(), Exe: exe, Dir: claudedir.Dir{Root: t.TempDir()}, Scheduler: f, Now: time.Now}
+	d := Deps{Version: "1.2.3", Home: t.TempDir(), Exe: exe, Dir: claudedir.Dir{Root: t.TempDir()}, Scheduler: f, Now: time.Now}
 	return d, f
 }
 
@@ -88,7 +89,7 @@ type driver struct {
 func start(t *testing.T, d Deps) *driver {
 	t.Helper()
 	dr := &driver{t: t, app: newApp(d)}
-	dr.send(tea.WindowSizeMsg{Width: 80, Height: 40})
+	dr.send(tea.WindowSizeMsg{Width: 80, Height: 24})
 	dr.exec(dr.app.Init())
 	return dr
 }
@@ -174,14 +175,18 @@ func (d *driver) wantNot(part string) {
 func TestNavigation(t *testing.T) {
 	d, _ := newDeps(t)
 	dr := start(t, d)
-	dr.press("down", "enter")
-	dr.want("─ Trash", "Trash is empty")
+	dr.want("› 🏠 Overview", "Author     QuantumStask")
+	dr.press("enter") // the overview has nothing to open
+	dr.press("down", "down")
+	dr.want("› 📦 Trash", "Trash is empty", "enter open")
+	dr.press("enter")
+	dr.want("› 📦 Trash", "D delete all")
 	dr.press("esc")
-	dr.want("─ ClaudeMate", "> Trash")
+	dr.want("› 📦 Trash", "enter open")
 	dr.press("?")
-	dr.want("─ Help")
+	dr.want("HELP", "put the session back")
 	dr.press("q") // only closes the help
-	dr.want("─ ClaudeMate")
+	dr.want("Trash is empty")
 	if dr.quit {
 		t.Fatal("quit too early")
 	}
@@ -195,7 +200,7 @@ func TestCtrlCQuitsDuringQuestion(t *testing.T) {
 	d, _ := newDeps(t)
 	addSession(t, d, 1, "a", 20*day)
 	dr := start(t, d)
-	dr.press("enter", "r", "ctrl+c")
+	dr.press("down", "enter", "r", "ctrl+c")
 	if !dr.quit {
 		t.Fatal("ctrl+c did not quit")
 	}
@@ -209,8 +214,11 @@ func TestNarrowTerminal(t *testing.T) {
 	dr := start(t, d)
 	check := func(name string) {
 		t.Helper()
-		for _, width := range []int{1, 12, 13, 40, 200} {
-			dr.send(tea.WindowSizeMsg{Width: width, Height: 12})
+		for _, width := range []int{1, 7, 12, 13, 40, 60, 79, 80, 200} {
+			dr.send(tea.WindowSizeMsg{Width: width, Height: 20})
+			if got := strings.Count(dr.view(), "\n") + 1; width >= 40 && got > 20 {
+				t.Errorf("%s at width %d: %d lines", name, width, got)
+			}
 			for line := range strings.Lines(dr.view()) {
 				if got := ansi.StringWidth(strings.TrimSuffix(line, "\n")); got > width {
 					t.Errorf("%s at width %d: line takes %d: %q", name, width, got, line)
@@ -218,10 +226,10 @@ func TestNarrowTerminal(t *testing.T) {
 			}
 		}
 	}
-	check("home")
+	check("overview")
 	dr.press("?")
 	check("help")
-	dr.press("x", "enter")
+	dr.press("x", "down", "enter")
 	check("cleanup")
 	dr.press("p")
 	check("preview")
@@ -233,6 +241,39 @@ func TestNarrowTerminal(t *testing.T) {
 	check("statusline")
 }
 
+func TestSmallTerminalKeepsSelectionAndQuestion(t *testing.T) {
+	d, _ := newDeps(t)
+	addSession(t, d, 1, "a", 20*day)
+	dr := start(t, d)
+	dr.send(tea.WindowSizeMsg{Width: 80, Height: 12})
+	dr.press("down", "enter")
+	for _, name := range []string{"Older than", "Empty sessions", "Missing projects", "Debug and", "Clean automatically", "Keep in trash"} {
+		dr.want("› " + name)
+		dr.press("down")
+	}
+	dr.press("r")
+	dr.want("to trash? y/n")
+}
+
+func TestBackgroundChangesColors(t *testing.T) {
+	t.Cleanup(func() { setBackground(true) })
+	d, _ := newDeps(t)
+	dr := start(t, d)
+	dark := dr.app.View().Content
+	dr.send(tea.BackgroundColorMsg{Color: color.White})
+	if dr.app.View().Content == dark {
+		t.Error("a light terminal gets the colors for a dark one")
+	}
+}
+
+func TestPlaceIconsTakeTwoCells(t *testing.T) {
+	for _, p := range places {
+		if ansi.StringWidth(p.icon) != 2 || len([]rune(p.icon)) != 1 {
+			t.Errorf("%s: icon takes %d cells", p.name, ansi.StringWidth(p.icon))
+		}
+	}
+}
+
 func TestBrokenConfigIsShown(t *testing.T) {
 	d, _ := newDeps(t)
 	if err := os.WriteFile(filepath.Join(d.Home, "config.json"), []byte("{"), 0o600); err != nil {
@@ -240,7 +281,7 @@ func TestBrokenConfigIsShown(t *testing.T) {
 	}
 	dr := start(t, d)
 	dr.wantWrapped("config.json")
-	dr.press("enter", "space", "s")
+	dr.press("down", "enter", "space", "s")
 	dr.wantWrapped("config.json")
 	if data, _ := os.ReadFile(filepath.Join(d.Home, "config.json")); string(data) != "{" {
 		t.Fatalf("the file was replaced: %s", data)

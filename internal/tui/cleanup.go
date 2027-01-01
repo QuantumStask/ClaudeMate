@@ -23,8 +23,8 @@ const (
 	rowEmpty
 	rowMissing
 	rowAux
-	rowTrashDays
 	rowSchedule
+	rowTrashDays
 	cleanupRows
 )
 
@@ -41,7 +41,8 @@ type cleanupScreen struct {
 	cursor            int
 	seq               int64
 	plan              []cleanup.Candidate
-	expired           int // trash entries a run deletes for good
+	total             int64 // size of everything that was scanned
+	expired           int   // trash entries a run deletes for good
 	planErr           error
 	loadErr           error // the rules on screen are not the user's
 	scanning          bool
@@ -54,6 +55,7 @@ type (
 	scanDoneMsg struct {
 		seq     int64
 		plan    []cleanup.Candidate
+		total   int64
 		expired int
 		err     error
 	}
@@ -95,9 +97,9 @@ func (c *cleanupScreen) scan() tea.Cmd {
 func (c *cleanupScreen) scanNow() tea.Cmd {
 	seq, d, rules := c.seq, c.deps, c.rules
 	return func() tea.Msg {
-		plan, err := cleanup.Plan(d.Dir, rules, d.Now())
+		plan, total, err := cleanup.Scan(d.Dir, rules, d.Now())
 		expired := trash.Open(d.Home).Expired(rules.TrashAge(), d.Now())
-		return scanDoneMsg{seq, plan, len(expired), err}
+		return scanDoneMsg{seq, plan, total, len(expired), err}
 	}
 }
 
@@ -144,15 +146,16 @@ func samePath(a, b string) bool {
 
 func (c *cleanupScreen) dirty() bool { return c.rules != c.savedRules || c.when != c.savedWhen }
 
-func (c *cleanupScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
+func (c *cleanupScreen) Update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case scanDueMsg:
 		if msg.seq == c.seq {
-			return c, c.scanNow()
+			return c.scanNow()
 		}
 	case scanDoneMsg:
 		if msg.seq == c.seq {
-			c.plan, c.expired, c.planErr, c.scanning = msg.plan, msg.expired, msg.err, false
+			c.plan, c.total, c.expired = msg.plan, msg.total, msg.expired
+			c.planErr, c.scanning = msg.err, false
 		}
 	case jobStatusMsg:
 		c.warning = msg.warning
@@ -161,24 +164,24 @@ func (c *cleanupScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		if msg.err == nil || len(msg.result.Moved) > 0 || msg.result.Purged > 0 {
 			c.note = runNote(msg.result)
 		}
-		return c, c.scan()
+		return c.scan()
 	case savedMsg:
 		c.rules, c.savedRules = msg.rules, msg.rules
 		c.when, c.savedWhen = msg.when, msg.stored
 		c.finish("Saved", msg.err)
-		return c, c.checkJob()
+		return c.checkJob()
 	case saveFailedMsg:
 		c.finish("", msg.err)
 	case tea.KeyPressMsg:
 		if c.preview != nil {
-			return c, c.previewKey(msg)
+			return c.previewKey(msg)
 		}
 		if cmd, done := c.blocked(msg.String()); done {
-			return c, cmd
+			return cmd
 		}
-		return c, c.key(msg.String())
+		return c.key(msg.String())
 	}
-	return c, nil
+	return nil
 }
 
 func runNote(r cleanup.Result) string {
@@ -214,7 +217,7 @@ func (c *cleanupScreen) key(key string) tea.Cmd {
 	case key == "s":
 		return c.save()
 	case key == "esc":
-		return c.leave(c.dirty(), show(newHome(c.deps, 0)))
+		return c.leave(c.dirty(), closeScreen)
 	case key == "q":
 		return c.leave(c.dirty(), tea.Quit)
 	}
@@ -379,54 +382,83 @@ func (c *cleanupScreen) matches(before, after string) string {
 func whenText(s config.Schedule) string {
 	day := "Daily"
 	if s.Weekly {
-		day = "Every " + time.Weekday(s.Weekday).String()
+		day = "Every " + time.Weekday(s.Weekday).String()[:3]
 	}
 	return fmt.Sprintf("%s at %02d:%02d", day, s.Hour, s.Minute)
 }
 
-func (c *cleanupScreen) View(width, height int) string {
+func (c *cleanupScreen) View(width, height int, active bool) content {
 	if c.preview != nil {
-		c.preview.SetWidth(max(1, min(width, maxWidth)-5))
-		c.preview.SetHeight(max(1, min(height-5, c.preview.TotalLineCount())))
-		return frame("Preview: "+c.matches(" · ", ""), c.preview.View(), "↑/↓ scroll   esc back", width)
+		c.preview.SetWidth(max(1, width))
+		c.preview.SetHeight(max(1, min(height-3, c.preview.TotalLineCount())))
+		return content{body: "\n" + heading("PREVIEW") + "  " + c.matches(" · ", "") + "\n" + c.preview.View()}
 	}
-	toggleText := map[bool]string{true: "[on] ", false: "[off]"}[c.when.Enabled]
-	rows := []string{
-		checkbox(c.rules.OldSessions) + " " + column("Older than", 21) + text.Count(c.rules.OldDays, "day"),
-		checkbox(c.rules.EmptySessions) + " Empty sessions",
-		checkbox(c.rules.MissingProjects) + " Missing projects",
-		checkbox(c.rules.AuxFiles) + " Debug and snapshot files",
-		"    " + column("Keep in trash", 21) + text.Count(c.rules.TrashDays, "day"),
-		column("Schedule", 11) + toggleText + "  " + whenText(c.when),
-	}
-	var body strings.Builder
-	for i, row := range rows {
-		if i == rowSchedule {
-			body.WriteString("\n")
+	value := func(at int, s string) string {
+		if active && at == c.cursor {
+			return "‹ " + s + " ›"
 		}
-		body.WriteString(pointer(i == c.cursor) + row + "\n")
+		return "  " + styleAsk.Render(s)
 	}
-	matches := "nothing"
+	rule := func(at int, name string, on bool, extra string) string {
+		s := column(name, 25) + toggle(on)
+		if extra != "" {
+			s += " " + value(at, extra)
+		}
+		return row(s, active && at == c.cursor, width)
+	}
+	lines := []string{"", heading("RULES"),
+		rule(rowOld, "Older than", c.rules.OldSessions, text.Count(c.rules.OldDays, "day")),
+		rule(rowEmpty, "Empty sessions", c.rules.EmptySessions, ""),
+		rule(rowMissing, "Missing projects", c.rules.MissingProjects, ""),
+		rule(rowAux, "Debug and snapshot files", c.rules.AuxFiles, ""),
+		"", heading("SCHEDULE"),
+		rule(rowSchedule, "Clean automatically", c.when.Enabled, whenText(c.when)),
+		row(column("Keep in trash", 32)+value(rowTrashDays, text.Count(c.rules.TrashDays, "day")), active && c.cursor == rowTrashDays, width),
+		"", heading("READY TO CLEAN")}
+	focus := c.cursor + 2
+	if c.cursor >= rowSchedule {
+		focus += 2 // the next heading
+	}
 	switch {
 	case c.scanning:
-		matches = "Scanning..."
+		lines = append(lines, "  Scanning...")
 	case c.planErr != nil:
-		matches = styleError.Render(text.Clean(c.planErr.Error()))
-	case len(c.plan) > 0:
-		matches = c.matches(" · ", "")
+		lines = append(lines, "  "+styleError.Render(text.Clean(c.planErr.Error())))
+	case len(c.plan) == 0:
+		lines = append(lines, "  Nothing matches"+styleFaint.Render(" in "+text.Size(c.total)))
+	default:
+		bytes := int64(0)
+		for _, item := range c.plan {
+			bytes += item.Size
+		}
+		part := 0.0
+		if c.total > 0 {
+			part = float64(bytes) / float64(c.total)
+		}
+		lines = append(lines, "  "+styleBold.Render(c.matches(" · ", ""))+styleFaint.Render(" of "+text.Size(c.total)),
+			"  "+bar(part, max(0, width-8))+styleAccent.Render(fmt.Sprintf(" %3.0f%%", part*100)))
 	}
-	body.WriteString("  " + column("Matches", 11) + matches)
+	feedback := ""
 	if c.warning != "" {
-		body.WriteString("\n\n" + styleAsk.Render(text.Clean(c.warning)))
+		feedback += "\n" + styleAsk.Render(text.Clean(c.warning))
 	}
 	if c.dirty() && c.ask == nil && c.busy == "" {
-		body.WriteString("\n\n" + styleFaint.Render("Unsaved changes"))
+		feedback += "\n" + styleFaint.Render("Unsaved changes, press s to save")
 	}
-	help := "space toggle   ←/→ change   p preview   r run now   s save   esc back"
-	if c.cursor == rowSchedule {
-		help = "space toggle   ←/→ time   w day   p preview   r run now   s save   esc back"
+	if c.ask != nil {
+		feedback = "" // the question needs the room
 	}
-	return frame("Cleanup", body.String()+c.status(), help, width)
+	return content{body: strings.Join(lines, "\n"), focus: focus, feedback: feedback + c.status()}
+}
+
+func (c *cleanupScreen) Keys() string {
+	switch {
+	case c.preview != nil:
+		return "↑/↓ scroll   esc back"
+	case c.cursor == rowSchedule:
+		return "space toggle   ←/→ time   w day   p preview   r run now   s save   esc back"
+	}
+	return "space toggle   ←/→ change   p preview   r run now   s save   esc back"
 }
 
 func (c *cleanupScreen) Help() string {

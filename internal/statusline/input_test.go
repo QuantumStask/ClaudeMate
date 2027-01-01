@@ -13,7 +13,7 @@ const fullInput = `{
   "context_window": {"used_percentage": 42},
   "cost": {"total_cost_usd": 1.25, "total_lines_added": 12, "total_lines_removed": 3},
   "pr": {"number": 7},
-  "rate_limits": {"five_hour": {"used_percentage": 30}, "seven_day": {"used_percentage": 12}}
+  "rate_limits": {"five_hour": {"used_percentage": 62, "resets_at": 1800007800}, "seven_day": {"used_percentage": 18, "resets_at": 1800360000}}
 }`
 
 func TestParseFull(t *testing.T) {

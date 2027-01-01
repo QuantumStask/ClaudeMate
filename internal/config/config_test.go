@@ -78,7 +78,7 @@ func TestPresetsListEveryComponent(t *testing.T) {
 	want := map[string]string{
 		"minimal":   "model directory git_branch",
 		"developer": "model directory git_branch context lines pr",
-		"usage":     "model context cost limit_5h limit_7d",
+		"usage":     "model git_branch context cost limit_5h limit_7d",
 		"full":      strings.Join(ComponentIDs, " "),
 	}
 	for name, ids := range want {
@@ -89,8 +89,11 @@ func TestPresetsListEveryComponent(t *testing.T) {
 		var enabled []string
 		for _, c := range components {
 			wantLine := 1
-			if name == "full" && slices.Contains([]string{"context", "cost", "limit_5h", "limit_7d"}, c.ID) {
+			if strings.HasPrefix(c.ID, "limit_") || name == "full" && c.ID == "context" {
 				wantLine = 2
+			}
+			if isPercent := slices.Contains([]string{"context", "limit_5h", "limit_7d"}, c.ID); c.Bar != isPercent || (c.Color == "auto") != isPercent {
+				t.Errorf("%s: %s has bar %v and color %s", name, c.ID, c.Bar, c.Color)
 			}
 			if c.Line != wantLine {
 				t.Errorf("%s: %s is on line %d, want %d", name, c.ID, c.Line, wantLine)
@@ -117,5 +120,20 @@ func TestLoadUsesPresetWithoutComponents(t *testing.T) {
 	want, _ := Preset("usage")
 	if err != nil || !reflect.DeepEqual(c.Statusline.Components, want) {
 		t.Fatalf("got %+v, %v", c.Statusline, err)
+	}
+}
+
+func TestLoadOlderFileKeepsItsLook(t *testing.T) {
+	home := t.TempDir()
+	const older = `{"version":1,"statusline":{"preset":"usage","separator":" │ ","components":[{"id":"limit_5h","enabled":true,"line":1,"color":"gray"}]}}`
+	if err := os.WriteFile(Path(home), []byte(older), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(home)
+	if err != nil || c.Statusline.Icons || c.Statusline.Components[0].Bar {
+		t.Fatalf("got %+v, %v", c.Statusline, err)
+	}
+	if !Default().Statusline.Icons {
+		t.Error("new settings have no icons")
 	}
 }

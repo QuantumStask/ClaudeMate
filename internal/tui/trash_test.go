@@ -13,7 +13,7 @@ func startTrash(t *testing.T) (dr *driver, d Deps, alpha, beta string) {
 	alpha = addSession(t, d, 1, "alpha", 20*day)
 	beta = addSession(t, d, 2, "beta", 30*day)
 	dr = start(t, d)
-	dr.press("enter", "r", "y", "esc", "down", "enter")
+	dr.press("down", "enter", "r", "y", "esc", "down", "enter")
 	if exists(alpha) || exists(beta) {
 		t.Fatal("not cleaned")
 	}
@@ -24,11 +24,11 @@ func (d *driver) entries() int { return len(d.app.screen.(*trashScreen).entries)
 
 func TestTrashList(t *testing.T) {
 	dr, d, _, _ := startTrash(t)
-	dr.want("Trash: 2 sessions · ", "alpha", "beta", "older than 14 days", "deleted in 7 days")
-	for age, want := range map[time.Duration]string{2*day + time.Hour: "deleted in 5 days", 8 * day: "deleted next cleanup"} {
+	dr.want("TRASH  2 sessions · ", "alpha", "beta", "older than 14 days", "7 days")
+	for age, want := range map[time.Duration]string{2*day + time.Hour: "5 days", 8 * day: "next run"} {
 		d.Now = func() time.Time { return time.Now().Add(age) }
 		later := start(t, d)
-		later.press("down", "enter")
+		later.press("down", "down", "enter")
 		later.want(want)
 	}
 }
@@ -89,9 +89,9 @@ func TestTrashKeepsCursorVisible(t *testing.T) {
 		addSession(t, d, i, "p", 20*day)
 	}
 	dr := start(t, d)
-	dr.press("enter", "r", "y", "esc", "down", "enter")
+	dr.press("down", "enter", "r", "y", "esc", "down", "enter")
 	for range 60 {
 		dr.press("down")
-		dr.want("  > p")
+		dr.want("› p")
 	}
 }

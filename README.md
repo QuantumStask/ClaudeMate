@@ -32,7 +32,7 @@ Download the archive for your system from the [latest release](https://github.co
 | Linux | `claudemate_linux_amd64.tar.gz` or `claudemate_linux_arm64.tar.gz` |
 | Windows | `claudemate_windows_amd64.zip` or `claudemate_windows_arm64.zip` |
 
-Unpack it and put `claudemate` in a permanent folder that is on your `PATH`, for example `~/.local/bin`. The schedule and the status line store the full path of the program. If you move it later, open ClaudeMate and press `s` on the Cleanup and Statusline screens.
+Unpack it and put `claudemate` in a permanent folder that is on your `PATH`, for example `~/.local/bin`. The schedule and the status line store the full path of the program. If you move it later, open ClaudeMate and press `s` on the Cleanup and Status line screens.
 
 With Go installed, you can build it instead:
 
@@ -79,16 +79,25 @@ Cleaned sessions stay in the trash for 7 days by default (**Keep in trash** on t
 
 ### Status line
 
-Choose a preset (Minimal, Developer, Usage, or Full), or turn parts on and off, reorder them, and change their color and line. Press `s` to apply. ClaudeMate changes only `statusLine` in your Claude Code `settings.json`, and remembers the old value. Press `u` to bring it back.
+Choose a preset (Minimal, Developer, Usage, or Full), or turn parts on and off, reorder them, and change their color and line. Press `b` to show a percentage as a bar or as text, and `i` to turn the icons on or off. Press `s` to apply.
+
+```text
+🤖 Opus │ 🌿 main │ 🧠 ████░░░░░░ 42% │ 💰 $1.25
+⏳ 5h ██████░░░░ 62% 2h10m │ 📅 7d ██░░░░░░░░ 18% 4d
+```
+
+The limits show how much is used and the time until the reset. With the color `auto`, a percentage is green, yellow from 50%, and red from 80%. Claude Code reports limits only for paid plans, after the first answer of a session.
+
+ClaudeMate changes only `statusLine` in your Claude Code `settings.json`, and remembers the old value. Press `u` to bring it back.
 
 ## Files
 
-ClaudeMate keeps its settings, trash, and backup of your status line in `~/.claudemate`. Set `CLAUDEMATE_HOME` to use another folder. It reads Claude Code data from `~/.claude`, or from `CLAUDE_CONFIG_DIR` when that is set.
+ClaudeMate keeps its settings, trash, and backup of your status line in `~/.claudemate`. Set `CLAUDEMATE_HOME` to use another folder. Versions before 0.2 cannot read settings saved by 0.2 or later. It reads Claude Code data from `~/.claude`, or from `CLAUDE_CONFIG_DIR` when that is set.
 
 ## Uninstall
 
 1. On the **Cleanup** screen, turn the schedule off and press `s`.
-2. On the **Statusline** screen, press `u`.
+2. On the **Status line** screen, press `u`.
 3. Restore what you still need from the trash, then delete `~/.claudemate` and the program.
 
 ## License
