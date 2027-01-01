@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -22,7 +23,7 @@ var componentTitles = map[string]string{
 	"model":      "Model",
 	"directory":  "Directory",
 	"git_branch": "Git branch",
-	"context":    "Context %",
+	"context":    "Context",
 	"lines":      "Lines changed",
 	"pr":         "Pull request",
 	"cost":       "Session cost",
@@ -31,6 +32,7 @@ var componentTitles = map[string]string{
 }
 
 var componentColors = map[string]lipgloss.Style{
+	"auto":    lipgloss.NewStyle(),
 	"default": lipgloss.NewStyle(),
 	"red":     lipgloss.NewStyle().Foreground(lipgloss.Red),
 	"green":   lipgloss.NewStyle().Foreground(lipgloss.Green),
@@ -87,7 +89,7 @@ func (s *statuslineScreen) Init() tea.Cmd {
 
 func (s *statuslineScreen) dirty() bool { return !reflect.DeepEqual(s.line, s.saved) }
 
-func (s *statuslineScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
+func (s *statuslineScreen) Update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case statuslineStateMsg:
 		s.applied = msg.applied
@@ -99,14 +101,14 @@ func (s *statuslineScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 		if msg.saved != nil {
 			s.saved = *msg.saved
 		}
-		return s, s.Init()
+		return s.Init()
 	case tea.KeyPressMsg:
 		if cmd, done := s.blocked(msg.String()); done {
-			return s, cmd
+			return cmd
 		}
-		return s, s.key(msg.String())
+		return s.key(msg.String())
 	}
-	return s, nil
+	return nil
 }
 
 func (s *statuslineScreen) key(key string) tea.Cmd {
@@ -122,12 +124,14 @@ func (s *statuslineScreen) key(key string) tea.Cmd {
 		s.selectPreset(1)
 	case key == "|":
 		s.line.Separator = cycle(separators, s.line.Separator, 1)
+	case key == "i":
+		s.line.Icons = !s.line.Icons
 	case key == "s":
 		return s.apply()
 	case key == "u":
 		return s.undo()
 	case key == "esc":
-		return s.leave(s.dirty(), show(newHome(s.deps, 2)))
+		return s.leave(s.dirty(), closeScreen)
 	case key == "q":
 		return s.leave(s.dirty(), tea.Quit)
 	case count > 0:
@@ -146,10 +150,18 @@ func (s *statuslineScreen) edit(key string) {
 	switch {
 	case isSpace(key):
 		selected.Enabled = !selected.Enabled
-	case !selected.Enabled && (key == "c" || key == "l"):
+	case !selected.Enabled && (key == "c" || key == "l" || key == "b"):
 		return // the change would not be visible
 	case key == "c":
 		selected.Color = cycle(config.Colors, selected.Color, 1)
+		if selected.Color == config.ColorAuto && !config.HasBar(selected.ID) {
+			selected.Color = cycle(config.Colors, selected.Color, 1)
+		}
+	case key == "b":
+		if !config.HasBar(selected.ID) {
+			return
+		}
+		selected.Bar = !selected.Bar
 	case key == "l":
 		selected.Line = 3 - selected.Line
 	case key == "J" || key == "K":
@@ -208,32 +220,34 @@ func (s *statuslineScreen) undo() tea.Cmd {
 	}
 }
 
-func (s *statuslineScreen) View(width, _ int) string {
-	var body strings.Builder
-	body.WriteString("Preset:")
+func (s *statuslineScreen) View(width, height int, active bool) content {
+	presets := " "
 	names := config.PresetNames
 	if !slices.Contains(names, s.line.Preset) {
 		names = append(slices.Clone(names), s.line.Preset)
 	}
 	for _, name := range names {
 		if name == s.line.Preset {
-			body.WriteString("  " + styleAccent.Render("["+presetTitle(name)+"]"))
+			presets += " " + pill("["+presetTitle(name)+"]")
 		} else {
-			body.WriteString("  " + presetTitle(name))
+			presets += " " + styleFaint.Render(" "+presetTitle(name)+" ")
 		}
 	}
-	body.WriteString("\n\n")
+	icons := "icons off"
+	if s.line.Icons {
+		icons = "icons on"
+	}
+	lines := []string{"", heading("PRESET"), presets, "", heading("PARTS") + styleFaint.Render("  "+icons)}
+	focus := len(lines) + s.cursor
 	for i, c := range s.line.Components {
-		body.WriteString(pointer(i == s.cursor) + checkbox(c.Enabled) + " " + column(componentTitles[c.ID], 15))
+		part := toggle(c.Enabled) + "  " + column(componentTitles[c.ID], 15)
 		if c.Enabled {
-			body.WriteString("line " + string(rune('0'+c.Line)) + "   " + componentColors[c.Color].Render(c.Color))
+			part += styleFaint.Render("line "+strconv.Itoa(c.Line)) + "   " + componentColors[c.Color].Render(column("■ "+c.Color, 11))
+			if config.HasBar(c.ID) {
+				part += styleInfo.Render(map[bool]string{true: "bar", false: "text"}[c.Bar])
+			}
 		}
-		body.WriteString("\n")
-	}
-	preview := statusline.Render(statusline.Sample(), s.line, 0)
-	preview = fit(preview, max(1, min(width, maxWidth)-5))
-	if preview == "" {
-		preview = styleFaint.Render("nothing is turned on")
+		lines = append(lines, row(part, active && i == s.cursor, width))
 	}
 	state := "not applied"
 	switch {
@@ -242,14 +256,41 @@ func (s *statuslineScreen) View(width, _ int) string {
 	case s.applied:
 		state = "applied"
 	}
-	body.WriteString("\nPreview " + styleFaint.Render("("+state+")") + "\n" + preview)
-	return frame("Statusline", body.String()+s.status(),
-		"←/→ preset   space toggle   J/K reorder   c color   l line   | separator   s apply   u undo   esc back", width)
+	preview := statusline.Render(statusline.Sample(), s.line, 0, statusline.SampleTime)
+	if preview == "" {
+		preview = styleFaint.Render("nothing is turned on")
+	}
+	preview = "\n" + heading("PREVIEW") + styleFaint.Render("  ("+state+")") + "\n" + wrapParts(preview, s.line.Separator, max(1, width))
+	c := content{body: strings.Join(lines, "\n"), focus: focus, feedback: s.status()}
+	// The preview stays in sight while the parts scroll, unless it would leave
+	// no room for them or for a question.
+	if height >= 12 {
+		c.feedback = preview + c.feedback
+	} else {
+		c.body += "\n" + preview
+	}
+	return c
+}
+
+// wrapParts breaks lines only at separators, so that a part stays in one piece
+// when it fits.
+func wrapParts(line, separator string, width int) string {
+	const hard = "\u00a0" // a space where lines do not break
+	line = strings.ReplaceAll(line, " ", hard)
+	line = strings.ReplaceAll(line, strings.ReplaceAll(separator, " ", hard), separator)
+	return strings.ReplaceAll(lipgloss.Wrap(line, width, ""), hard, " ")
+}
+
+func (s *statuslineScreen) Keys() string {
+	return "←/→ preset   space toggle   b bar   i icons   c color   l line   J/K reorder   | separator   s apply   u undo   esc back"
 }
 
 func (s *statuslineScreen) Help() string {
 	return "left, right  choose a preset\nup, down     move\nspace        turn a part on or off\n" +
-		"J, K         move a part down or up\nc            change the color\nl            switch between line 1 and 2\n" +
+		"b            show a percentage as a bar or as text\ni            turn all icons on or off\n" +
+		"c            change the color; auto is green, yellow from 50%, red from 80%\n" +
+		"l            switch between line 1 and 2\nJ, K         move a part down or up\n" +
 		"|            change the separator\ns            save and use in Claude Code\n" +
-		"u            bring back the previous status line\nesc          back\nq            quit"
+		"u            bring back the previous status line\nesc          back\nq            quit\n\n" +
+		"Claude Code reports limits only for paid plans, after the first answer of a session."
 }

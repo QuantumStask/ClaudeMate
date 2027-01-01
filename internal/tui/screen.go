@@ -14,16 +14,20 @@ import (
 
 type screen interface {
 	Init() tea.Cmd
-	Update(tea.Msg) (screen, tea.Cmd)
-	View(width, height int) string
+	Update(tea.Msg) tea.Cmd
+	// View draws the screen for a panel of this size. active is false while the
+	// user is still choosing a place.
+	View(width, height int, active bool) content
+	// Keys is the short help below the panel while the screen is open.
+	Keys() string
 	// Help describes the keys, one per line.
 	Help() string
 }
 
-// showMsg replaces the current screen.
-type showMsg struct{ screen screen }
+// closeMsg gives the keys back to the navigation.
+type closeMsg struct{}
 
-func show(s screen) tea.Cmd { return func() tea.Msg { return showMsg{s} } }
+func closeScreen() tea.Msg { return closeMsg{} }
 
 var lastSeq atomic.Int64
 
@@ -103,20 +107,21 @@ func (b *base) leave(dirty bool, then tea.Cmd) tea.Cmd {
 	return nil
 }
 
-// status is the feedback at the bottom of a screen, starting with a blank line.
+// status is the feedback at the bottom of a screen. It starts with a blank
+// line, or is empty.
 func (b *base) status() string {
 	switch {
 	case b.ask != nil:
-		return "\n\n" + styleAsk.Render(b.ask.text)
+		return "\n" + styleAsk.Render(b.ask.text)
 	case b.busy != "":
-		return "\n\n" + styleFaint.Render(b.busy)
+		return "\n" + styleFaint.Render(b.busy)
 	}
 	result := ""
 	if b.err != nil {
-		result += "\n\n" + errorText(b.err)
+		result += "\n" + errorText(b.err)
 	}
 	if b.note != "" {
-		result += "\n\n" + styleGood.Render(b.note)
+		result += "\n" + styleGood.Render("✔ "+b.note)
 	}
 	return result
 }
@@ -149,20 +154,6 @@ func summary(sessions, others int, bytes int64) string {
 func move(cursor, delta, count int) int { return max(0, min(cursor+delta, count-1)) }
 
 func isSpace(key string) bool { return key == "space" || key == " " }
-
-func pointer(selected bool) string {
-	if selected {
-		return styleAccent.Render(">") + " "
-	}
-	return "  "
-}
-
-func checkbox(on bool) string {
-	if on {
-		return "[x]"
-	}
-	return "[ ]"
-}
 
 func cycle[T comparable](values []T, current T, step int) T {
 	at := -1

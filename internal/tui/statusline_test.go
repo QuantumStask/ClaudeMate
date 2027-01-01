@@ -14,20 +14,20 @@ import (
 func startStatusline(t *testing.T, d Deps) *driver {
 	t.Helper()
 	dr := start(t, d)
-	dr.press("down", "down", "enter")
+	dr.press("down", "down", "down", "enter")
 	return dr
 }
 
 func TestPresetSelection(t *testing.T) {
 	d, _ := newDeps(t)
 	dr := startStatusline(t, d)
-	dr.want("[Developer]", "Opus │ ClaudeMate │ main │ ctx 42% │ +12 -3 │ PR #7")
+	dr.want("[Developer]", "🤖 Opus │ 📁 ClaudeMate │ 🌿 main │ 🧠 ████░░░░░░ 42%")
 	dr.press("right")
-	dr.want("[Usage]", "Opus │ ctx 42% │ $1.25 │ 5h 30% │ 7d 12%")
+	dr.want("[Usage]", "⏳ 5h ██████░░░░ 62% 2h10m │ 📅 7d ██░░░░░░░░ 18% 4d")
 	dr.press("left", "left")
-	dr.want("[Minimal]", "Opus │ ClaudeMate │ main")
+	dr.want("[Minimal]", "🤖 Opus │ 📁 ClaudeMate │ 🌿 main")
 	dr.press("space")
-	dr.want("[Custom]", "ClaudeMate │ main", "press s to apply")
+	dr.want("[Custom]", "📁 ClaudeMate │ 🌿 main", "press s to apply")
 	dr.wantNot("Opus")
 	dr.press("left")
 	dr.want("[Full]")
@@ -40,9 +40,9 @@ func TestReorderAndColor(t *testing.T) {
 	s := dr.app.screen.(*statuslineScreen)
 	color := s.line.Components[0].Color
 	dr.press("J")
-	dr.want("ClaudeMate │ Opus")
+	dr.want("ClaudeMate │ 🤖 Opus")
 	dr.press("K", "K") // the second one has no room to move
-	dr.want("Opus │ ClaudeMate")
+	dr.want("Opus │ 📁 ClaudeMate")
 	dr.press("c")
 	if s.line.Components[0].Color == color {
 		t.Error("the color did not change")
@@ -54,7 +54,7 @@ func TestReorderAndColor(t *testing.T) {
 	dr.press("l")
 	for _, separator := range []string{" | ", " · ", "  ", " │ "} {
 		dr.press("|")
-		dr.want("Opus" + separator + "ClaudeMate")
+		dr.want("Opus" + separator + "📁 ClaudeMate")
 	}
 	if s.saved.Components[0].Color != color {
 		t.Error("the saved design changed too")
@@ -99,16 +99,22 @@ func TestHomeArgument(t *testing.T) {
 	}
 }
 
-func TestLongPreviewStaysOnOneRow(t *testing.T) {
+func TestLongPreviewIsShownInFull(t *testing.T) {
 	d, _ := newDeps(t)
+	saveConfig(t, d, func(c *config.Config) {
+		for i := range c.Statusline.Components {
+			c.Statusline.Components[i].Enabled, c.Statusline.Components[i].Line = true, 1
+		}
+	})
 	dr := startStatusline(t, d)
-	for i := range dr.app.screen.(*statuslineScreen).line.Components {
-		c := &dr.app.screen.(*statuslineScreen).line.Components[i]
-		c.Enabled, c.Line = true, 1
+	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 60, Height: 20}} {
+		dr.send(size)
+		dr.want("› ━● on   Model", "🤖 Opus", "🔀 PR #7", "💰 $1.25", "📅 7d ██░░░░░░░░ 18% 4d")
 	}
-	dr.send(tea.WindowSizeMsg{Width: 60, Height: 40})
-	dr.want("Opus │ ClaudeMate", "…")
-	dr.wantNot("7d 12%")
+	dr.press("space", "esc")
+	dr.want("📁 ClaudeMate", "y/n")
+	dr.send(tea.WindowSizeMsg{Width: 80, Height: 12})
+	dr.want("y/n")
 }
 
 func TestApplyFromTempBinary(t *testing.T) {
@@ -131,6 +137,36 @@ func TestEveryComponentHasTitleAndColor(t *testing.T) {
 	for _, color := range config.Colors {
 		if _, ok := componentColors[color]; !ok {
 			t.Errorf("no style for %q", color)
+		}
+	}
+}
+
+func TestBarAndIconKeys(t *testing.T) {
+	d, _ := newDeps(t)
+	dr := startStatusline(t, d)
+	dr.press("right")
+	for range 7 { // to the 5-hour limit
+		dr.press("down")
+	}
+	dr.want("› ━● on   5-hour limit")
+	dr.press("b", "i")
+	dr.want("5h 62% 2h10m │ 7d ██", "icons off", "[Custom]")
+	dr.press("s")
+	if got := loadConfig(t, d).Statusline; got.Icons || got.Components[7].Bar || !got.Components[8].Bar {
+		t.Fatalf("got %+v", got)
+	}
+	s := dr.app.screen.(*statuslineScreen)
+	for s.cursor > 0 {
+		dr.press("up")
+	}
+	dr.press("b") // the model is not a percentage
+	if s.line.Components[0].Bar {
+		t.Error("the model got a bar")
+	}
+	for range config.Colors {
+		dr.press("c")
+		if s.line.Components[0].Color == config.ColorAuto {
+			t.Error("the model got a color for percentages")
 		}
 	}
 }

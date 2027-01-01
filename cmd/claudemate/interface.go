@@ -43,5 +43,5 @@ func openInterface() error {
 	if err != nil && !errors.Is(err, schedule.ErrUnsupported) {
 		return err
 	}
-	return tui.Run(tui.Deps{Home: home, Exe: exe, Dir: dir, Scheduler: scheduler, Now: time.Now})
+	return tui.Run(tui.Deps{Version: version, Home: home, Exe: exe, Dir: dir, Scheduler: scheduler, Now: time.Now})
 }

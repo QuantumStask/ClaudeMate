@@ -16,6 +16,20 @@ import (
 	"github.com/QuantumStask/ClaudeMate/internal/trash"
 )
 
+// trashSummary counts sessions and other files.
+func trashSummary(entries []trash.Entry) string {
+	sessions, others, bytes := 0, 0, int64(0)
+	for _, e := range entries {
+		if e.SessionID != "" {
+			sessions++
+		} else {
+			others++
+		}
+		bytes += e.Size
+	}
+	return summary(sessions, others, bytes)
+}
+
 type trashScreen struct {
 	base
 	seq     int64
@@ -66,7 +80,7 @@ func (s *trashScreen) change(busy, note string, fn func(trash.Store) error) tea.
 	}
 }
 
-func (s *trashScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
+func (s *trashScreen) Update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case trashLoadedMsg:
 		if msg.seq == s.seq {
@@ -77,14 +91,14 @@ func (s *trashScreen) Update(msg tea.Msg) (screen, tea.Cmd) {
 	case trashChangedMsg:
 		s.finish(msg.note, msg.err)
 		s.busy = "Loading..." // the list still shows entries that are gone
-		return s, s.Init()
+		return s.Init()
 	case tea.KeyPressMsg:
 		if cmd, done := s.blocked(msg.String()); done {
-			return s, cmd
+			return cmd
 		}
-		return s, s.key(msg.String())
+		return s.key(msg.String())
 	}
-	return s, nil
+	return nil
 }
 
 func (s *trashScreen) key(key string) tea.Cmd {
@@ -94,7 +108,7 @@ func (s *trashScreen) key(key string) tea.Cmd {
 	case "down", "j":
 		s.cursor = move(s.cursor, 1, len(s.entries))
 	case "esc":
-		return show(newHome(s.deps, 1))
+		return closeScreen
 	case "q":
 		return tea.Quit
 	}
@@ -127,7 +141,10 @@ func (s *trashScreen) key(key string) tea.Cmd {
 	return nil
 }
 
-func (s *trashScreen) row(e trash.Entry) string {
+// trashColumns is the width of a row without the name.
+const trashColumns = 2 + 1 + 7 + 2 + 18 + 2 + 8
+
+func (s *trashScreen) row(e trash.Entry, nameWidth int) string {
 	name := "Claude Code files"
 	if e.SessionID != "" {
 		name = e.SessionID
@@ -136,38 +153,39 @@ func (s *trashScreen) row(e trash.Entry) string {
 		}
 	}
 	left := e.TrashedAt.Add(s.keep).Sub(s.deps.Now())
-	expiry := "deleted next cleanup"
+	expiry := styleError.Render("next run")
 	if left > 0 {
-		expiry = "deleted in " + text.Count(int(math.Ceil(left.Hours()/24)), "day")
+		expiry = styleGood.Render(text.Count(int(math.Ceil(left.Hours()/24)), "day"))
 	}
-	return column(text.Clean(name), 20) + "  " + fmt.Sprintf("%7s", text.Size(e.Size)) + "  " +
-		column(text.Clean(e.Reason), 20) + "  " + expiry
+	return column(text.Clean(name), nameWidth) + " " + styleInfo.Render(fmt.Sprintf("%7s", text.Size(e.Size))) + "  " +
+		styleFaint.Render(column(text.Clean(e.Reason), 18)) + "  " + expiry
 }
 
-func (s *trashScreen) View(width, height int) string {
-	var rows []string
+func (s *trashScreen) View(width, _ int, active bool) content {
+	lines := []string{""}
+	nameWidth := max(8, width-trashColumns)
 	switch {
 	case !s.loaded:
-		rows = []string{"Loading..."}
+		lines = append(lines, "Loading...")
 	case len(s.entries) == 0:
-		rows = []string{"Trash is empty"}
+		lines = append(lines, heading("TRASH"), "  Trash is empty")
+	default:
+		lines = append(lines, heading("TRASH")+"  "+trashSummary(s.entries), "",
+			styleFaint.Render("  "+column("PROJECT", nameWidth)+"    SIZE  "+column("REASON", 18)+"  EXPIRES"))
 	}
-	// Keep the selected row visible.
-	visible := max(1, height-9)
-	first := max(0, min(s.cursor-visible/2, len(s.entries)-visible))
-	rowWidth := max(1, min(width, maxWidth)-5)
-	for i := first; i < min(first+visible, len(s.entries)); i++ {
-		rows = append(rows, fit(pointer(i == s.cursor)+s.row(s.entries[i]), rowWidth))
+	focus := len(lines) + s.cursor
+	for i, e := range s.entries {
+		lines = append(lines, row(s.row(e, nameWidth), active && i == s.cursor, width))
 	}
-	body := strings.Join(rows, "\n")
-	if len(s.broken) > 0 {
-		body += "\n\n" + errorText(firstProblem(s.broken))
+	feedback := s.status()
+	if len(s.broken) > 0 && s.ask == nil {
+		feedback = "\n" + errorText(firstProblem(s.broken)) + feedback
 	}
-	title := "Trash"
-	if total := trashSummary(s.entries); total != "" {
-		title += ": " + total
-	}
-	return frame(title, body+s.status(), "↑/↓ move   enter restore   d delete   D delete all   esc back", width)
+	return content{body: strings.Join(lines, "\n"), focus: focus, feedback: feedback}
+}
+
+func (s *trashScreen) Keys() string {
+	return "↑/↓ move   enter restore   d delete   D delete all   esc back"
 }
 
 func (s *trashScreen) Help() string {

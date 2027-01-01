@@ -171,3 +171,13 @@ func TestPlanNeverTouchesProtected(t *testing.T) {
 		t.Fatalf("got %+v, %v", plan, err)
 	}
 }
+
+func TestScanTotalCoversWhatStays(t *testing.T) {
+	d, now := newDir(t), time.Now()
+	add(t, d, transcript(1), talk, now, 20*day)
+	add(t, d, transcript(2), talk, now, day/2)
+	plan, total, err := Scan(d, config.Default().Cleanup, now)
+	if err != nil || len(plan) != 1 || plan[0].Size == 0 || total != 2*plan[0].Size {
+		t.Fatalf("got %d candidates, total %d, %v", len(plan), total, err)
+	}
+}

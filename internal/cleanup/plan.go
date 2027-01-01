@@ -33,16 +33,22 @@ type Candidate struct {
 // Plan lists what a cleanup would move, oldest first, without changing
 // anything. It fails when it cannot tell which sessions are open.
 func Plan(d claudedir.Dir, c config.Cleanup, now time.Time) ([]Candidate, error) {
+	plan, _, err := Scan(d, c, now)
+	return plan, err
+}
+
+// Scan is Plan with the size of the plan and every session it leaves alone.
+func Scan(d claudedir.Dir, c config.Cleanup, now time.Time) (plan []Candidate, total int64, err error) {
 	live, err := d.Live()
 	if err != nil {
-		return nil, fmt.Errorf("cannot tell which sessions are open: %w", err)
+		return nil, 0, fmt.Errorf("cannot tell which sessions are open: %w", err)
 	}
 	sessions, err := scanSessions(d)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var plan []Candidate
 	for _, s := range sessions {
+		total += s.Size
 		if live.IDs[s.ID] || now.Sub(s.Modified) < minAge {
 			continue
 		}
@@ -60,12 +66,15 @@ func Plan(d claudedir.Dir, c config.Cleanup, now time.Time) ([]Candidate, error)
 		}
 		aux, err := planAux(d, cutoff)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		plan = append(plan, aux...)
+		for _, a := range aux {
+			total += a.Size
+		}
 	}
 	slices.SortStableFunc(plan, func(a, b Candidate) int { return a.Modified.Compare(b.Modified) })
-	return plan, nil
+	return plan, total, nil
 }
 
 func days(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }

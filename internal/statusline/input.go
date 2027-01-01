@@ -4,6 +4,7 @@ package statusline
 import (
 	"encoding/json"
 	"io"
+	"time"
 )
 
 const maxInput = 4 << 20
@@ -21,6 +22,8 @@ type Input struct {
 	PR             *float64
 	Limit5h        *float64
 	Limit7d        *float64
+	Reset5h        *float64 // Unix seconds
+	Reset7d        *float64
 }
 
 // Parse reads the JSON from Claude Code. It never fails: whatever cannot be
@@ -40,6 +43,8 @@ func Parse(r io.Reader) Input {
 		PR:             lookup[float64](data, "pr", "number"),
 		Limit5h:        lookup[float64](data, "rate_limits", "five_hour", "used_percentage"),
 		Limit7d:        lookup[float64](data, "rate_limits", "seven_day", "used_percentage"),
+		Reset5h:        lookup[float64](data, "rate_limits", "five_hour", "resets_at"),
+		Reset7d:        lookup[float64](data, "rate_limits", "seven_day", "resets_at"),
 	}
 	if in.Dir == nil {
 		in.Dir = lookup[string](data, "cwd")
@@ -64,6 +69,9 @@ func lookup[T any](data json.RawMessage, path ...string) *T {
 	return value
 }
 
+// SampleTime is the current time that goes with Sample.
+var SampleTime = time.Unix(1_800_000_000, 0)
+
 // Sample returns values for a preview.
 func Sample() Input {
 	return Input{
@@ -75,8 +83,10 @@ func Sample() Input {
 		LinesAdded:     ptr(12.0),
 		LinesRemoved:   ptr(3.0),
 		PR:             ptr(7.0),
-		Limit5h:        ptr(30.0),
-		Limit7d:        ptr(12.0),
+		Limit5h:        ptr(62.0),
+		Limit7d:        ptr(18.0),
+		Reset5h:        ptr(float64(SampleTime.Add(130 * time.Minute).Unix())),
+		Reset7d:        ptr(float64(SampleTime.Add(100 * time.Hour).Unix())),
 	}
 }
 

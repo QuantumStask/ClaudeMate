@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -37,7 +38,7 @@ func runStatusline(args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	if err != nil {
 		width = 0
 	}
-	line := statusline.Render(statusline.Parse(stdin), cfg.Statusline, width)
+	line := statusline.Render(statusline.Parse(stdin), cfg.Statusline, width, time.Now())
 	if os.Getenv("NO_COLOR") != "" {
 		line = ansi.Strip(line)
 	}

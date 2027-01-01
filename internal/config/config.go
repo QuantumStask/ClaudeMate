@@ -57,6 +57,7 @@ type Schedule struct {
 type Statusline struct {
 	Preset     string      `json:"preset"`
 	Separator  string      `json:"separator"`
+	Icons      bool        `json:"icons"`
 	Components []Component `json:"components"`
 }
 
@@ -66,6 +67,8 @@ type Component struct {
 	Enabled bool   `json:"enabled"`
 	Line    int    `json:"line"`
 	Color   string `json:"color"`
+	// Bar draws a percentage as a bar. It only matters when HasBar is true.
+	Bar bool `json:"bar,omitempty"`
 }
 
 // Home returns the ClaudeMate data directory: CLAUDEMATE_HOME or ~/.claudemate.
@@ -101,7 +104,7 @@ func Default() Config {
 			TrashDays:     7,
 		},
 		Schedule:   Schedule{Hour: 12},
-		Statusline: Statusline{Preset: PresetDeveloper, Separator: " │ ", Components: components},
+		Statusline: Statusline{Preset: PresetDeveloper, Separator: " │ ", Icons: true, Components: components},
 	}
 }
 
@@ -118,6 +121,8 @@ func Load(home string) (Config, error) {
 	c := Default()
 	// Decoding into the default slice would merge old elements into new ones.
 	c.Statusline.Components = nil
+	// A file from before icons existed keeps its look.
+	c.Statusline.Icons = false
 	// A misspelt key would silently leave a rule at its default.
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
