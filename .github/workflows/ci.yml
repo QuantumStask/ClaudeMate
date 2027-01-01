@@ -22,6 +22,9 @@ jobs:
       - name: Check formatting
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
+      - name: Check the install script
+        if: runner.os == 'Linux'
+        run: shellcheck install.sh
       - run: go vet ./...
       - run: go test ./...
       # Without a login session the runner has no systemd user instance.
@@ -35,3 +38,40 @@ jobs:
         run: go test ./internal/schedule -run Integration -count=1 -v
         env:
           CLAUDEMATE_SCHEDULE_TEST: "1"
+
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      # A local copy of the release also lets the test damage an archive.
+      - name: Install the latest release with the script
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLAUDEMATE_DOWNLOAD_URL: http://127.0.0.1:8765
+        run: |
+          install() {
+            if [ "$RUNNER_OS" = Windows ]; then
+              powershell -NoProfile -Command 'Get-Content -Raw install.ps1 | Invoke-Expression'
+            else
+              sh < install.sh
+            fi
+          }
+          gh release download --pattern '*' --dir release
+          python -m http.server 8765 --bind 127.0.0.1 --directory release &
+          trap 'kill $!' EXIT
+          curl -fsS --retry 10 --retry-connrefused -o /dev/null "$CLAUDEMATE_DOWNLOAD_URL/checksums.txt"
+
+          export CLAUDEMATE_INSTALL_DIR="$PWD/my programs"
+          install
+          install # an update replaces the program
+          "$CLAUDEMATE_INSTALL_DIR/claudemate" --version
+
+          for archive in release/claudemate_*; do echo damaged >> "$archive"; done
+          export CLAUDEMATE_INSTALL_DIR="$PWD/damaged"
+          if install; then echo "a damaged archive was accepted"; exit 1; fi
+          test ! -e "$CLAUDEMATE_INSTALL_DIR"
